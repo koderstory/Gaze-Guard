@@ -1,5 +1,11 @@
 import type { ProtectionSettings } from '../src/shared/settings';
-export type ImageClassification = 'no_human' | 'male_inside' | 'female_inside' | 'uncertain';
+export type ImageClassification =
+  | 'no_human'
+  | 'human_likely'
+  | 'needs_check'
+  | 'male_inside'
+  | 'female_inside'
+  | 'uncertain';
 export interface ImageRequest {
   type: 'analyze';
   source: string;
@@ -8,7 +14,9 @@ export interface ImageRequest {
 export interface ImageReply {
   ok: boolean;
   protected?: boolean;
+  keepBlurred?: boolean;
   classification?: ImageClassification;
+  skinPercent?: number;
   elapsedMs?: number;
   backend?: string;
   dataUrl?: string;

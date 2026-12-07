@@ -4,6 +4,9 @@ html:not([data-gg-disabled]):not([data-gg-no-pending]) img:not([data-gg-ready]) 
   filter: blur(22px) !important;
   transition: filter 120ms ease-out;
 }
+html:not([data-gg-disabled]) img[data-gg-flagged-blur] {
+  filter: blur(22px) !important;
+}
 html:not([data-gg-disabled]) img[data-gg-blocked] {
   filter: blur(26px) brightness(0.55) !important;
 }
@@ -33,6 +36,8 @@ html:not([data-gg-disabled]):not([data-gg-no-pending]) video[poster]:not([data-g
   text-overflow: ellipsis !important;
 }
 [data-gg-flag][data-gg-flag-state="no_human"] { background: rgba(15, 118, 110, 0.88) !important; }
+[data-gg-flag][data-gg-flag-state="human_likely"] { background: rgba(190, 18, 60, 0.92) !important; }
+[data-gg-flag][data-gg-flag-state="needs_check"] { background: rgba(180, 83, 9, 0.92) !important; }
 [data-gg-flag][data-gg-flag-state="male_inside"] { background: rgba(29, 78, 216, 0.88) !important; }
 [data-gg-flag][data-gg-flag-state="female_inside"] { background: rgba(190, 18, 60, 0.92) !important; }
 [data-gg-flag][data-gg-flag-state="uncertain"] { background: rgba(71, 85, 105, 0.88) !important; }

@@ -6,7 +6,7 @@ let active = true;
 let generation = 0;
 let queued = new Set<HTMLElement>();
 let running = 0;
-const MAX_CONCURRENT = 4;
+const MAX_CONCURRENT = 6;
 const MIN_SCAN_EDGE = 72;
 const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
@@ -14,7 +14,7 @@ const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; replacement?: string; originalFilter?: string; filterPriority?: string }>();
 
-type FlagState = 'scanning' | 'no_human' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
+type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
 
 function setFlag(element: HTMLElement, flagState: FlagState, label: string) {
   if (!active || !element.isConnected) return;
@@ -46,13 +46,16 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
     return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
   }
   const ms = typeof reply.elapsedMs === 'number' ? ` · ${reply.elapsedMs}ms` : '';
+  const skin = typeof reply.skinPercent === 'number' ? ` (${reply.skinPercent}%)` : '';
   switch (reply.classification) {
     case 'no_human': return { state: 'no_human', label: `No human${ms}` };
+    case 'human_likely': return { state: 'human_likely', label: `Human likely${skin}${ms}` };
+    case 'needs_check': return { state: 'needs_check', label: `Needs check${skin}${ms}` };
     case 'male_inside': return { state: 'male_inside', label: `Male inside${ms}` };
     case 'female_inside': return { state: 'female_inside', label: `Female inside${ms}` };
     case 'uncertain': return { state: 'uncertain', label: `Uncertain${ms}` };
     default: return reply.protected
-      ? { state: 'female_inside', label: `Female inside${ms}` }
+      ? { state: 'human_likely', label: `Human likely${skin}${ms}` }
       : { state: 'no_human', label: `No human${ms}` };
   }
 }
@@ -78,7 +81,7 @@ function restore(element: HTMLElement) {
       else element.style.removeProperty('filter');
     }
   }
-  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
   clearFlag(element);
   states.delete(element);
 }
@@ -219,6 +222,8 @@ function pump() {
           state.replacement = reply.dataUrl;
           (element as HTMLVideoElement).poster = reply.dataUrl;
         }
+      } else if (reply.ok && reply.keepBlurred) {
+        if (source.kind === 'img') element.setAttribute('data-gg-flagged-blur', '');
       } else if (!reply.ok && settings.blockOnError) {
         if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
