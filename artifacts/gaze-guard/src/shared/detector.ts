@@ -47,6 +47,10 @@ async function loadModels(base: string, progress: (message: string) => void): Pr
   return loading;
 }
 
+export function preloadModels(modelBase: string): Promise<void> {
+  return loadModels(modelBase, () => {});
+}
+
 export function detectImage(source: HTMLImageElement | HTMLCanvasElement, settings: ProtectionSettings,
   modelBase: string, progress: (message: string) => void = () => {}): Promise<AnalysisResult> {
   // Human has temporal state: serialize still-image requests and disable every skip cache.
@@ -63,7 +67,8 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
   if (!originalWidth || !originalHeight) throw new Error('This image has no readable pixels.');
   await loadModels(base, progress);
   if (!instance || !genderModel) throw new Error('Local detector is unavailable.');
-  const scale = Math.min(1, 1024 / Math.max(originalWidth, originalHeight));
+  // BlazeFace runs at 128px and MoveNet at 256px; 512px preserves full detection quality at ~4x lower upload cost.
+  const scale = Math.min(1, 512 / Math.max(originalWidth, originalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(originalWidth * scale));
   canvas.height = Math.max(1, Math.round(originalHeight * scale));
@@ -77,27 +82,32 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
   const { tf } = instance;
   const faces: Array<{ head: Region; femaleScore: number | null }> = [];
   progress('Estimating appearance locally…');
-  for (const face of detected.face) {
-    const [x, y, width, height] = face.box;
-    const head = clampRegion({ x, y, width, height }, canvas.width, canvas.height);
-    if (head.width < 16 || head.height < 16) { faces.push({ head, femaleScore: null }); continue; }
-    const input = tf.tidy(() => {
-      // Human's slim TFJS build intentionally omits Tensor method chaining.
-      const pixels = tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0);
-      const cropped = tf.image.cropAndResize(pixels as Parameters<typeof tf.image.cropAndResize>[0],
-        [[head.y / canvas.height, head.x / canvas.width, (head.y + head.height) / canvas.height,
-          (head.x + head.width) / canvas.width]], [0], [64, 64]);
-      const gray = tf.sum(tf.mul(cropped, tf.tensor1d([.2989, .587, .114])), 3, true);
-      return tf.mul(tf.sub(gray, .5), 2);
-    });
-    let output: Tensor | Tensor[] | undefined;
+  if (detected.face.length) {
+    // Upload the canvas once for all detected faces instead of once per face.
+    const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
     try {
-      output = genderModel.execute(input) as Tensor | Tensor[];
-      const scores = await (Array.isArray(output) ? output[0] : output).data();
-      const female = Number(scores[0]);
-      const male = Number(scores[1]);
-      faces.push({ head, femaleScore: Number.isFinite(female) && Number.isFinite(male) ? female : null });
-    } finally { tf.dispose(input); if (output) tf.dispose(output); }
+      for (const face of detected.face) {
+        const [x, y, width, height] = face.box;
+        const head = clampRegion({ x, y, width, height }, canvas.width, canvas.height);
+        if (head.width < 16 || head.height < 16) { faces.push({ head, femaleScore: null }); continue; }
+        const input = tf.tidy(() => {
+          // Human's slim TFJS build intentionally omits Tensor method chaining.
+          const cropped = tf.image.cropAndResize(pixels as Parameters<typeof tf.image.cropAndResize>[0],
+            [[head.y / canvas.height, head.x / canvas.width, (head.y + head.height) / canvas.height,
+              (head.x + head.width) / canvas.width]], [0], [64, 64]);
+          const gray = tf.sum(tf.mul(cropped, tf.tensor1d([.2989, .587, .114])), 3, true);
+          return tf.mul(tf.sub(gray, .5), 2);
+        });
+        let output: Tensor | Tensor[] | undefined;
+        try {
+          output = genderModel.execute(input) as Tensor | Tensor[];
+          const scores = await (Array.isArray(output) ? output[0] : output).data();
+          const female = Number(scores[0]);
+          const male = Number(scores[1]);
+          faces.push({ head, femaleScore: Number.isFinite(female) && Number.isFinite(male) ? female : null });
+        } finally { tf.dispose(input); if (output) tf.dispose(output); }
+      }
+    } finally { tf.dispose(pixels); }
   }
   const people: LocatedPerson[] = detected.body.map(body => {
     const [x, y, width, height] = body.box;
@@ -143,7 +153,7 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
 export function renderProtectedImage(source: HTMLImageElement | HTMLCanvasElement, result: AnalysisResult,
   settings: ProtectionSettings): HTMLCanvasElement {
   const output = document.createElement('canvas');
-  const scale = Math.min(1, 2048 / Math.max(result.width, result.height));
+  const scale = Math.min(1, 1280 / Math.max(result.width, result.height));
   output.width = Math.max(1, Math.round(result.width * scale));
   output.height = Math.max(1, Math.round(result.height * scale));
   const ctx = output.getContext('2d');

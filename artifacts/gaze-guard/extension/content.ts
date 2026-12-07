@@ -6,8 +6,11 @@ let active = true;
 let generation = 0;
 let queued = new Set<HTMLElement>();
 let running = 0;
-const MAX_CONCURRENT = 2;
+const MAX_CONCURRENT = 4;
+const MIN_SCAN_EDGE = 72;
+const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
+const inFlight = new Map<string, Promise<ImageReply>>();
 const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; replacement?: string; originalFilter?: string; filterPriority?: string }>();
 
 function setRootState() {
@@ -16,7 +19,7 @@ function setRootState() {
   document.documentElement?.toggleAttribute('data-gg-no-pending', !settings.hideWhileScanning);
 }
 const style = document.createElement('style');
-style.textContent = 'html[data-gg-no-pending] img:not([data-gg-blocked]),html[data-gg-no-pending] video[poster]{visibility:visible!important}';
+style.textContent = 'html[data-gg-no-pending] img:not([data-gg-blocked]),html[data-gg-no-pending] video[poster]{filter:none}';
 function attachStyle() { if (document.documentElement && !style.isConnected) document.documentElement.append(style); setRootState(); }
 
 function restore(element: HTMLElement) {
@@ -55,17 +58,48 @@ function getSource(element: HTMLElement): { source: string; kind: 'img' | 'backg
   return match?.[1] ? { source: match[1], kind: 'background' } : null;
 }
 
+function isSkippableSource(source: string): boolean {
+  if (!source || source.startsWith('data:image/svg') || source.startsWith('blob:')) return true;
+  return /\.svg(?:$|[?#])/i.test(source);
+}
+
+function markReady(element: HTMLElement, kind: 'img' | 'background' | 'video') {
+  if (kind === 'img') element.setAttribute('data-gg-ready', '');
+  if (kind === 'video') element.setAttribute('data-gg-video-ready', '');
+  element.removeAttribute('data-gg-background-pending');
+}
+
 function enqueue(element: HTMLElement) {
   if (!active || !element.isConnected || element === style) return;
+  if (element instanceof HTMLImageElement) {
+    // Always observe images so late-layout or lazy-loaded thumbnails (e.g. YouTube) are never missed.
+    observer.observe(element);
+    if (!element.complete) return;
+    if (!element.naturalWidth || !element.naturalHeight) {
+      markReady(element, 'img');
+      return;
+    }
+  }
   const source = getSource(element);
   if (!source) return;
+  if (isSkippableSource(source.source)) {
+    markReady(element, source.kind);
+    return;
+  }
+  const rect = element.getBoundingClientRect();
+  // Skip tiny UI icons and small channel avatars so they appear instantly and don't clog the queue.
+  const isTinyRender = rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE;
+  const isTinyNatural = element instanceof HTMLImageElement
+    && Math.min(element.naturalWidth, element.naturalHeight) < MIN_NATURAL_EDGE;
+  if (isTinyRender || isTinyNatural) {
+    markReady(element, source.kind);
+    return;
+  }
   const state = states.get(element);
   if (state?.key === source.source && state.generation === generation) return;
   if (state) restore(element);
-  const rect = element.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  // Leave icons covered until inspected, but prioritize only viewport-adjacent media.
   observer.observe(element);
+  if (!rect.width || !rect.height) return;
   if (rect.bottom >= -300 && rect.top <= innerHeight + 600) {
     queued.add(element);
     if (source.kind === 'background' && settings.hideWhileScanning) element.setAttribute('data-gg-background-pending', '');
@@ -73,7 +107,20 @@ function enqueue(element: HTMLElement) {
   }
 }
 const observer = new IntersectionObserver(entries => {
-  for (const entry of entries) if (entry.isIntersecting && active) { queued.add(entry.target as HTMLElement); }
+  for (const entry of entries) {
+    if (!entry.isIntersecting || !active) continue;
+    const el = entry.target as HTMLElement;
+    const source = getSource(el);
+    if (!source) continue;
+    const rect = el.getBoundingClientRect();
+    if (isSkippableSource(source.source)
+      || (rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE)
+      || (el instanceof HTMLImageElement && Math.min(el.naturalWidth, el.naturalHeight) < MIN_NATURAL_EDGE)) {
+      markReady(el, source.kind);
+      continue;
+    }
+    queued.add(el);
+  }
   pump();
 }, { rootMargin: '500px' });
 
@@ -129,21 +176,27 @@ function pump() {
 async function analyze(source: string): Promise<ImageReply> {
   const cached = results.get(source);
   if (cached) return cached;
-  try {
-    const reply = await chrome.runtime.sendMessage({ type: 'analyze', source }) as ImageReply;
-    if (!reply) throw new Error('Detector unavailable.');
-    if (results.size >= 80) results.delete(results.keys().next().value!);
-    // Only short-lived per-page memory, never Chrome storage / browsing history.
-    results.set(source, reply);
-    return reply;
-  } catch { return { ok: false, error: 'Local detector unavailable.' }; }
+  const existing = inFlight.get(source);
+  if (existing) return existing;
+  const request = (async (): Promise<ImageReply> => {
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: 'analyze', source }) as ImageReply;
+      if (!reply) throw new Error('Detector unavailable.');
+      if (results.size >= 120) results.delete(results.keys().next().value!);
+      // Only short-lived per-page memory, never Chrome storage / browsing history.
+      results.set(source, reply);
+      return reply;
+    } catch { return { ok: false, error: 'Local detector unavailable.' }; }
+    finally { inFlight.delete(source); }
+  })();
+  inFlight.set(source, request);
+  return request;
 }
 
 function scan(root: ParentNode) {
   if (!active) return;
   if (root instanceof HTMLElement) enqueue(root);
-  root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"],[class]').forEach(el => {
-    // Only leaf / shallow candidates, not every descendant of huge application roots.
+  root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"]').forEach(el => {
     if (el instanceof HTMLImageElement || el instanceof HTMLVideoElement || el.childElementCount < 4) enqueue(el);
   });
 }
@@ -164,8 +217,11 @@ const mutations = new MutationObserver(records => {
         if (old) old.original = element.poster;
         restore(element);
       }
-      if (record.attributeName === 'class' || record.attributeName === 'style') scan(element);
-      else enqueue(element);
+      if (record.attributeName === 'style') {
+        if (element.style.backgroundImage) enqueue(element);
+      } else {
+        enqueue(element);
+      }
     }
   }
   // Drop removed media and its source from page-local memory.
@@ -173,7 +229,7 @@ const mutations = new MutationObserver(records => {
     states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
   }
 });
-mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'class', 'style', 'poster'] });
+mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
 document.addEventListener('load', event => {
   if (event.target instanceof HTMLImageElement) enqueue(event.target);
 }, true);
@@ -190,10 +246,14 @@ document.addEventListener('play', event => {
     event.target.setAttribute('data-gg-video-ready', '');
   }
 }, true);
-window.addEventListener('resize', () => scan(document));
+let resizeTimer: number | undefined;
+window.addEventListener('resize', () => {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => scan(document), 250);
+});
 
 async function refresh(next?: ProtectionSettings) {
-  generation++; results.clear(); queued.clear();
+  generation++; results.clear(); inFlight.clear(); queued.clear();
   for (const element of states.keys()) restore(element);
   settings = next ?? normalizeSettings((await chrome.storage.local.get('settings')).settings);
   attachStyle(); scan(document);

@@ -1,16 +1,16 @@
-/* Loaded before the DOM to reduce first-paint exposure. JavaScript releases
-   excluded sites / disabled protection when Chrome storage is available. */
-html:not([data-gg-disabled]) img:not([data-gg-ready]) {
-  visibility: hidden !important;
+/* Loaded before the DOM to reduce first-paint exposure without turning pages blank white.
+   JavaScript releases excluded sites / disabled protection when Chrome storage is available. */
+html:not([data-gg-disabled]):not([data-gg-no-pending]) img:not([data-gg-ready]) {
+  filter: blur(22px) !important;
+  transition: filter 120ms ease-out;
 }
 html:not([data-gg-disabled]) img[data-gg-blocked] {
-  visibility: visible !important;
-  filter: brightness(0) !important;
-  background: #243d36 !important;
+  filter: blur(26px) brightness(0.55) !important;
 }
-html:not([data-gg-disabled]) [data-gg-background-pending] {
-  background-image: none !important;
+html:not([data-gg-disabled]):not([data-gg-no-pending]) [data-gg-background-pending] {
+  filter: blur(22px) !important;
 }
-html:not([data-gg-disabled]) video[poster]:not([data-gg-video-ready]) {
-  visibility: hidden !important;
+html:not([data-gg-disabled]):not([data-gg-no-pending]) video[poster]:not([data-gg-video-ready]) {
+  filter: blur(22px) !important;
+  transition: filter 120ms ease-out;
 }
