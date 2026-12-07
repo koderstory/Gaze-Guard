@@ -1,6 +1,6 @@
-import { Download, FileDown } from 'lucide-react';
+import { FileDown } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { PageHeader, Panel, ZIP_URL } from '@/components/shell';
+import { DownloadExtensionButton, PageHeader, Panel } from '@/components/shell';
 import { useSettings } from '@/hooks/use-settings';
 import { downloadSettings } from '@/lib/protection';
 
@@ -39,9 +39,11 @@ export default function Install() {
                   <h3 className="font-medium">{t}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">{d}</p>
                   {i === 0 && (
-                    <a href={ZIP_URL} download data-testid="button-download-install" className="mt-3 inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground transition-transform hover:-translate-y-0.5">
-                      <Download className="h-4 w-4" /> Download extension ZIP
-                    </a>
+                    <DownloadExtensionButton
+                      testId="button-download-install"
+                      wrapperClassName="mt-3"
+                      className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground transition-transform hover:-translate-y-0.5"
+                    />
                   )}
                   {i === 2 && <code className="mt-2 inline-block rounded-md bg-secondary px-2 py-1 font-mono text-sm" data-testid="text-chrome-url">chrome://extensions</code>}
                   {i === 5 && (

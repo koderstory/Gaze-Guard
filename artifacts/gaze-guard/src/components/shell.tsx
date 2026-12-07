@@ -1,10 +1,71 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { BookOpen, Download, FlaskConical, Globe, LayoutPanelTop, Menu, SlidersHorizontal, X } from 'lucide-react';
+import { BookOpen, Download, FlaskConical, Globe, LayoutPanelTop, Loader2, Menu, SlidersHorizontal, X } from 'lucide-react';
 import { useSettings } from '@/hooks/use-settings';
 import { cn } from '@/lib/utils';
 
 export const ZIP_URL = `${import.meta.env.BASE_URL}downloads/gaze-guard-extension.zip`;
+
+export function DownloadExtensionButton({
+  className,
+  wrapperClassName,
+  iconClassName = 'h-4 w-4',
+  testId,
+}: {
+  className?: string;
+  wrapperClassName?: string;
+  iconClassName?: string;
+  testId: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleDownload() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(ZIP_URL, { credentials: 'same-origin' });
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || contentType.includes('text/html')) {
+        throw new Error('Could not fetch the ZIP archive.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'gaze-guard-extension.zip';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setError('Download failed in this embedded preview. Open the preview in a new browser tab and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={cn('inline-flex flex-col items-start gap-2', wrapperClassName)}>
+      <button
+        type="button"
+        onClick={() => void handleDownload()}
+        disabled={busy}
+        data-testid={testId}
+        className={cn('cursor-pointer disabled:opacity-70', className)}
+      >
+        {busy ? <Loader2 className={cn(iconClassName, 'animate-spin')} /> : <Download className={iconClassName} />}
+        {busy ? 'Preparing ZIP…' : 'Download extension ZIP'}
+      </button>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 const NAV = [
   { href: '/', label: 'Overview', icon: LayoutPanelTop, id: 'overview' },
@@ -72,14 +133,12 @@ export function Shell({ children }: { children: ReactNode }) {
           <span data-testid="status-local-settings">Local settings: {settings.enabled ? 'on' : 'off'}</span>
         </div>
         <p>These settings live in this browser page only. Export them to import into the installed extension.</p>
-        <a
-          href={ZIP_URL}
-          download
-          data-testid="button-download-sidebar"
-          className="flex items-center justify-center gap-2 rounded-lg bg-sidebar-primary px-3 py-2 font-medium text-sidebar-primary-foreground transition-transform hover:-translate-y-0.5"
-        >
-          <Download className="h-3.5 w-3.5" /> Download extension ZIP
-        </a>
+        <DownloadExtensionButton
+          testId="button-download-sidebar"
+          wrapperClassName="flex w-full"
+          iconClassName="h-3.5 w-3.5"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-sidebar-primary px-3 py-2 font-medium text-sidebar-primary-foreground transition-transform hover:-translate-y-0.5"
+        />
       </div>
     </div>
   );

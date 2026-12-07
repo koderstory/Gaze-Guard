@@ -1,6 +1,6 @@
 import { Link } from 'wouter';
-import { ArrowRight, Check, Download, Minus } from 'lucide-react';
-import { PageHeader, Panel, ZIP_URL } from '@/components/shell';
+import { ArrowRight, Check, Minus } from 'lucide-react';
+import { DownloadExtensionButton, PageHeader, Panel } from '@/components/shell';
 import { VeilPreview } from '@/components/veil-preview';
 
 const COVERS = [
@@ -27,15 +27,11 @@ export default function Overview() {
           >
             Gaze Guard softly covers female-appearing bodies in still images while leaving heads visible, so a page stays readable and human without asking you to look at what you would rather not. It runs on your own machine. Nothing is uploaded.
           </PageHeader>
-          <div className="rise flex flex-wrap gap-3" style={{ animationDelay: '120ms' }}>
-            <a
-              href={ZIP_URL}
-              download
-              data-testid="button-download-hero"
+          <div className="rise flex flex-wrap items-start gap-3" style={{ animationDelay: '120ms' }}>
+            <DownloadExtensionButton
+              testId="button-download-hero"
               className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition-transform hover:-translate-y-0.5"
-            >
-              <Download className="h-4 w-4" /> Download extension ZIP
-            </a>
+            />
             <Link href="/install" data-testid="link-install-guide" className="inline-flex items-center gap-2 rounded-full border border-input px-6 py-3 text-sm font-medium hover:bg-secondary">
               Installation guide <ArrowRight className="h-4 w-4" />
             </Link>
