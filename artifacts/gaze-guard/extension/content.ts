@@ -114,6 +114,12 @@ function markReady(element: HTMLElement, kind: 'img' | 'background' | 'video') {
   element.removeAttribute('data-gg-background-pending');
 }
 
+function isOnScreen(rect: DOMRect): boolean {
+  return rect.width > 0 && rect.height > 0
+    && rect.bottom > 0 && rect.top < window.innerHeight
+    && rect.right > 0 && rect.left < window.innerWidth;
+}
+
 function enqueue(element: HTMLElement) {
   if (!active || !element.isConnected || element === style) return;
   if (element instanceof HTMLImageElement) {
@@ -144,8 +150,8 @@ function enqueue(element: HTMLElement) {
   if (state?.key === source.source && state.generation === generation) return;
   if (state) restore(element);
   observer.observe(element);
-  if (!rect.width || !rect.height) return;
-  if (rect.bottom >= -300 && rect.top <= innerHeight + 600) {
+  // Strictly lazy: only queue images currently visible on screen.
+  if (isOnScreen(rect)) {
     queued.add(element);
     if (source.kind === 'background' && settings.hideWhileScanning) element.setAttribute('data-gg-background-pending', '');
     pump();
@@ -153,8 +159,12 @@ function enqueue(element: HTMLElement) {
 }
 const observer = new IntersectionObserver(entries => {
   for (const entry of entries) {
-    if (!entry.isIntersecting || !active) continue;
     const el = entry.target as HTMLElement;
+    if (!entry.isIntersecting || !active) {
+      // Drop off-screen images from the waiting queue so scrolling stays fast.
+      queued.delete(el);
+      continue;
+    }
     const source = getSource(el);
     if (!source) continue;
     const rect = el.getBoundingClientRect();
@@ -167,7 +177,7 @@ const observer = new IntersectionObserver(entries => {
     queued.add(el);
   }
   pump();
-}, { rootMargin: '500px' });
+}, { rootMargin: '0px', threshold: 0.01 });
 
 function pump() {
   while (running < MAX_CONCURRENT && queued.size && active) {
@@ -175,6 +185,7 @@ function pump() {
     queued.delete(element);
     const source = getSource(element);
     if (!source || !element.isConnected) continue;
+    if (!isOnScreen(element.getBoundingClientRect())) continue;
     const previous = states.get(element);
     if (previous?.key === source.source && previous.generation === generation) continue;
     const property = source.kind === 'img' ? 'content' : 'background-image';
@@ -300,6 +311,16 @@ window.addEventListener('resize', () => {
   window.clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => scan(document), 250);
 });
+let scrollTimer: number | undefined;
+window.addEventListener('scroll', () => {
+  if (!active) return;
+  window.clearTimeout(scrollTimer);
+  scrollTimer = window.setTimeout(() => {
+    document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])').forEach(img => {
+      if (img.complete && isOnScreen(img.getBoundingClientRect())) enqueue(img);
+    });
+  }, 120);
+}, { passive: true });
 
 async function refresh(next?: ProtectionSettings) {
   generation++; results.clear(); inFlight.clear(); queued.clear();
