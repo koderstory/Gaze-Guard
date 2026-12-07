@@ -46,6 +46,6 @@ chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string 
     if (reply.ok && reply.protected && tabId !== undefined)
       await chrome.action.setBadgeText({ tabId, text: 'ON' });
     return reply;
-  })().then(respond).catch(() => respond({ ok: false, error: 'Image could not be analyzed locally. It remains covered if blocking on errors is enabled.' }));
+  })().then(respond).catch(err => respond({ ok: false, error: err instanceof Error ? err.message.slice(0, 64) : 'Analysis failed' }));
   return true;
 });

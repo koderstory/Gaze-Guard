@@ -62,21 +62,29 @@ async function process(message: ImageRequest): Promise<ImageReply> {
     if (image.naturalWidth * image.naturalHeight > 32_000_000) throw new Error('Image dimensions exceed the analysis limit.');
     const settings = normalizeSettings(message.settings);
     const result = await detectImage(image, settings, chrome.runtime.getURL('models/'));
-    if (!result.protectedPeople) return { ok: true, protected: false, count: 0 };
+    if (!result.protectedPeople) {
+      return {
+        ok: true, protected: false, count: 0,
+        classification: result.classification, elapsedMs: result.elapsedMs, backend: result.backend,
+      };
+    }
     const canvas = renderProtectedImage(image, result, settings);
     const encoded = canvas.toDataURL('image/webp', 0.85);
     const dataUrl = encoded.startsWith('data:image/webp') ? encoded : canvas.toDataURL('image/jpeg', 0.88);
-    return { ok: true, protected: true, count: result.protectedPeople, dataUrl };
+    return {
+      ok: true, protected: true, count: result.protectedPeople,
+      classification: result.classification, elapsedMs: result.elapsedMs, backend: result.backend, dataUrl,
+    };
   } finally { URL.revokeObjectURL(url); }
 }
 
 chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string }, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message.target !== 'offscreen' || message.type !== 'analyze') return;
-  if (pending >= 80) { respond({ ok: false, error: 'Local analysis queue is full. Reload this page to retry.' }); return; }
+  if (pending >= 80) { respond({ ok: false, error: 'Queue full' }); return; }
   pending++;
   void process(message)
     .then(respond)
-    .catch(() => respond({ ok: false, error: 'Image analysis failed or this image format is unsupported.' }))
+    .catch(err => respond({ ok: false, error: err instanceof Error ? err.message.slice(0, 64) : 'Analysis failed' }))
     .finally(() => { pending--; });
   return true;
 });

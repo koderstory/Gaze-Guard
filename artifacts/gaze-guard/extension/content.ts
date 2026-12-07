@@ -11,7 +11,51 @@ const MIN_SCAN_EDGE = 72;
 const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
+const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; replacement?: string; originalFilter?: string; filterPriority?: string }>();
+
+type FlagState = 'scanning' | 'no_human' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
+
+function setFlag(element: HTMLElement, flagState: FlagState, label: string) {
+  if (!active || !element.isConnected) return;
+  const host = element.parentElement;
+  if (!host) return;
+  let badge = flags.get(element);
+  if (!badge || badge.parentElement !== host) {
+    badge?.remove();
+    badge = document.createElement('span');
+    badge.setAttribute('data-gg-flag', '');
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    host.append(badge);
+    flags.set(element, badge);
+  }
+  badge.setAttribute('data-gg-flag-state', flagState);
+  badge.textContent = label;
+}
+
+function clearFlag(element: HTMLElement) {
+  const badge = flags.get(element);
+  if (badge) {
+    badge.remove();
+    flags.delete(element);
+  }
+}
+
+function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string } {
+  if (!reply.ok) {
+    return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
+  }
+  const ms = typeof reply.elapsedMs === 'number' ? ` · ${reply.elapsedMs}ms` : '';
+  switch (reply.classification) {
+    case 'no_human': return { state: 'no_human', label: `No human${ms}` };
+    case 'male_inside': return { state: 'male_inside', label: `Male inside${ms}` };
+    case 'female_inside': return { state: 'female_inside', label: `Female inside${ms}` };
+    case 'uncertain': return { state: 'uncertain', label: `Uncertain${ms}` };
+    default: return reply.protected
+      ? { state: 'female_inside', label: `Female inside${ms}` }
+      : { state: 'no_human', label: `No human${ms}` };
+  }
+}
 
 function setRootState() {
   active = settings.enabled && !isExcluded(location.hostname, settings);
@@ -35,6 +79,7 @@ function restore(element: HTMLElement) {
     }
   }
   for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  clearFlag(element);
   states.delete(element);
 }
 
@@ -143,11 +188,13 @@ function pump() {
     states.set(element, state);
     if (source.kind === 'img') element.removeAttribute('data-gg-ready');
     if (source.kind === 'background' && settings.hideWhileScanning) element.setAttribute('data-gg-background-pending', '');
+    setFlag(element, 'scanning', 'Scanning…');
     running++;
     void analyze(source.source).then(reply => {
       if (states.get(element) !== state || state.generation !== generation || !active) return;
       if (element instanceof HTMLVideoElement && (!element.paused || element.currentTime > 0)) {
         element.setAttribute('data-gg-video-ready', '');
+        clearFlag(element);
         return; // Thumbnail processing must never conceal a now-playing video.
       }
       // Ignore results for replaced src/srcset resources.
@@ -166,6 +213,8 @@ function pump() {
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
         if (source.kind === 'video') element.style.setProperty('filter', 'brightness(0)', 'important');
       }
+      const flag = formatReplyFlag(reply);
+      setFlag(element, flag.state, flag.label);
       if (source.kind === 'img') element.setAttribute('data-gg-ready', '');
       if (source.kind === 'video') element.setAttribute('data-gg-video-ready', '');
       element.removeAttribute('data-gg-background-pending');
@@ -226,7 +275,7 @@ const mutations = new MutationObserver(records => {
   }
   // Drop removed media and its source from page-local memory.
   for (const [element, state] of states) if (!element.isConnected) {
-    states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
+    clearFlag(element); states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
   }
 });
 mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
@@ -263,3 +312,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 void refresh();
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });
+// Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.
+window.setInterval(() => {
+  if (!active || document.hidden) return;
+  document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])').forEach(img => {
+    if (img.complete) enqueue(img);
+  });
+}, 1200);

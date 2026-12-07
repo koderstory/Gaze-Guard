@@ -14,3 +14,27 @@ html:not([data-gg-disabled]):not([data-gg-no-pending]) video[poster]:not([data-g
   filter: blur(22px) !important;
   transition: filter 120ms ease-out;
 }
+[data-gg-flag] {
+  position: absolute !important;
+  top: 6px !important;
+  left: 6px !important;
+  z-index: 2147483640 !important;
+  pointer-events: none !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  font: 600 11px/1.35 system-ui, -apple-system, sans-serif !important;
+  letter-spacing: 0.01em !important;
+  color: #fff !important;
+  background: rgba(15, 23, 42, 0.82) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35) !important;
+  white-space: nowrap !important;
+  max-width: calc(100% - 12px) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+[data-gg-flag][data-gg-flag-state="no_human"] { background: rgba(15, 118, 110, 0.88) !important; }
+[data-gg-flag][data-gg-flag-state="male_inside"] { background: rgba(29, 78, 216, 0.88) !important; }
+[data-gg-flag][data-gg-flag-state="female_inside"] { background: rgba(190, 18, 60, 0.92) !important; }
+[data-gg-flag][data-gg-flag-state="uncertain"] { background: rgba(71, 85, 105, 0.88) !important; }
+[data-gg-flag][data-gg-flag-state="error"] { background: rgba(153, 27, 27, 0.92) !important; }
+html[data-gg-disabled] [data-gg-flag] { display: none !important; }

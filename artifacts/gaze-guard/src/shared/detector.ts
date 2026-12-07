@@ -4,12 +4,16 @@ import { protectionRegions, clampRegion, type LocatedPerson, type Region } from 
 import type { ProtectionSettings } from './settings';
 import { modelConfig } from './model-config';
 
+export type ImageClassification = 'no_human' | 'male_inside' | 'female_inside' | 'uncertain';
+
 export interface AnalysisResult {
   width: number;
   height: number;
   people: number;
   protectedPeople: number;
   uncertainPeople: number;
+  classification: ImageClassification;
+  backend: string;
   elapsedMs: number;
   regions: Region[];
   warnings: string[];
@@ -67,8 +71,9 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
   if (!originalWidth || !originalHeight) throw new Error('This image has no readable pixels.');
   await loadModels(base, progress);
   if (!instance || !genderModel) throw new Error('Local detector is unavailable.');
-  // BlazeFace runs at 128px and MoveNet at 256px; 512px preserves full detection quality at ~4x lower upload cost.
-  const scale = Math.min(1, 512 / Math.max(originalWidth, originalHeight));
+  const backend = instance.tf.getBackend() || 'unknown';
+  // BlazeFace runs at 128px and MoveNet at 256px; 384px keeps accuracy high while cutting upload cost ~7x vs 1024px.
+  const scale = Math.min(1, 384 / Math.max(originalWidth, originalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(originalWidth * scale));
   canvas.height = Math.max(1, Math.round(originalHeight * scale));
@@ -76,40 +81,68 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
   if (!context) throw new Error('Your browser cannot create an image analysis surface.');
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
   context.getImageData(0, 0, 1, 1); // Fail clearly for tainted/cross-origin pixels.
-  progress('Finding bodies and visible heads…');
-  const detected = await instance.detect(canvas);
-  if (detected.error) throw new Error(String(detected.error));
+
+  // Stage 1: Fast face-only detection. Skip MoveNet completely if no female-appearing face is found.
+  progress('Scanning for faces…');
+  const faceDetected = await instance.detect(canvas, { body: { enabled: false } });
+  if (faceDetected.error) throw new Error(String(faceDetected.error));
   const { tf } = instance;
   const faces: Array<{ head: Region; femaleScore: number | null }> = [];
-  progress('Estimating appearance locally…');
-  if (detected.face.length) {
-    // Upload the canvas once for all detected faces instead of once per face.
-    const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
-    try {
-      for (const face of detected.face) {
-        const [x, y, width, height] = face.box;
-        const head = clampRegion({ x, y, width, height }, canvas.width, canvas.height);
-        if (head.width < 16 || head.height < 16) { faces.push({ head, femaleScore: null }); continue; }
-        const input = tf.tidy(() => {
-          // Human's slim TFJS build intentionally omits Tensor method chaining.
-          const cropped = tf.image.cropAndResize(pixels as Parameters<typeof tf.image.cropAndResize>[0],
-            [[head.y / canvas.height, head.x / canvas.width, (head.y + head.height) / canvas.height,
-              (head.x + head.width) / canvas.width]], [0], [64, 64]);
-          const gray = tf.sum(tf.mul(cropped, tf.tensor1d([.2989, .587, .114])), 3, true);
-          return tf.mul(tf.sub(gray, .5), 2);
-        });
-        let output: Tensor | Tensor[] | undefined;
-        try {
-          output = genderModel.execute(input) as Tensor | Tensor[];
-          const scores = await (Array.isArray(output) ? output[0] : output).data();
-          const female = Number(scores[0]);
-          const male = Number(scores[1]);
-          faces.push({ head, femaleScore: Number.isFinite(female) && Number.isFinite(male) ? female : null });
-        } finally { tf.dispose(input); if (output) tf.dispose(output); }
-      }
-    } finally { tf.dispose(pixels); }
+  if (!faceDetected.face.length) {
+    return {
+      width: originalWidth, height: originalHeight, people: 0, protectedPeople: 0,
+      uncertainPeople: 0, classification: 'no_human', backend,
+      elapsedMs: Math.round(performance.now() - start), regions: [], warnings: [],
+    };
   }
-  const people: LocatedPerson[] = detected.body.map(body => {
+  progress('Estimating appearance locally…');
+  // Upload the canvas once for all detected faces instead of once per face.
+  const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
+  try {
+    for (const face of faceDetected.face) {
+      const [x, y, width, height] = face.box;
+      const head = clampRegion({ x, y, width, height }, canvas.width, canvas.height);
+      if (head.width < 16 || head.height < 16) { faces.push({ head, femaleScore: null }); continue; }
+      const input = tf.tidy(() => {
+        // Human's slim TFJS build intentionally omits Tensor method chaining.
+        const cropped = tf.image.cropAndResize(pixels as Parameters<typeof tf.image.cropAndResize>[0],
+          [[head.y / canvas.height, head.x / canvas.width, (head.y + head.height) / canvas.height,
+            (head.x + head.width) / canvas.width]], [0], [64, 64]);
+        const gray = tf.sum(tf.mul(cropped, tf.tensor1d([.2989, .587, .114])), 3, true);
+        return tf.mul(tf.sub(gray, .5), 2);
+      });
+      let output: Tensor | Tensor[] | undefined;
+      try {
+        output = genderModel.execute(input) as Tensor | Tensor[];
+        const scores = await (Array.isArray(output) ? output[0] : output).data();
+        const female = Number(scores[0]);
+        const male = Number(scores[1]);
+        faces.push({ head, femaleScore: Number.isFinite(female) && Number.isFinite(male) ? female : null });
+      } finally { tf.dispose(input); if (output) tf.dispose(output); }
+    }
+  } finally { tf.dispose(pixels); }
+
+  const femaleFaces = faces.filter(f => f.femaleScore !== null && f.femaleScore >= settings.confidence).length;
+  const maleFaces = faces.filter(f => f.femaleScore !== null && (1 - f.femaleScore) >= settings.confidence).length;
+  if (!femaleFaces) {
+    const uncertainPeople = faces.filter(f => f.femaleScore === null
+      || (f.femaleScore < settings.confidence && 1 - f.femaleScore < settings.confidence)).length;
+    const warnings = uncertainPeople
+      ? ['Uncertain or faceless people are left visible under your female-appearance-only rule.']
+      : [];
+    return {
+      width: originalWidth, height: originalHeight, people: faces.length, protectedPeople: 0,
+      uncertainPeople, classification: maleFaces > 0 ? 'male_inside' : 'uncertain', backend,
+      elapsedMs: Math.round(performance.now() - start), regions: [], warnings,
+    };
+  }
+
+  // Stage 2: Run MoveNet body localization ONLY when a female-appearing face was confirmed.
+  progress('Locating body regions…');
+  const bodyDetected = await instance.detect(canvas, { face: { enabled: false }, body: { enabled: true } });
+  if (bodyDetected.error) throw new Error(String(bodyDetected.error));
+
+  const people: LocatedPerson[] = bodyDetected.body.map(body => {
     const [x, y, width, height] = body.box;
     const padding = Math.max(10, width * .15);
     return { body: clampRegion({ x: x - padding, y: y - padding, width: width + 2 * padding,
@@ -141,10 +174,11 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
   const uncertainPeople = people.filter(p => p.femaleScore === null
     || (p.femaleScore < settings.confidence && 1 - p.femaleScore < settings.confidence)).length;
   if (uncertainPeople) warnings.push('Uncertain or faceless people are left visible under your female-appearance-only rule.');
-  if (detected.body.length >= 6 || detected.face.length >= 20) warnings.push('This crowded image may exceed the detector’s person limit.');
+  if (bodyDetected.body.length >= 6 || faceDetected.face.length >= 20) warnings.push('This crowded image may exceed the detector’s person limit.');
   const sx = originalWidth / canvas.width, sy = originalHeight / canvas.height;
   return { width: originalWidth, height: originalHeight, people: people.length, protectedPeople,
-    uncertainPeople, elapsedMs: Math.round(performance.now() - start),
+    uncertainPeople, classification: 'female_inside', backend,
+    elapsedMs: Math.round(performance.now() - start),
     regions: protectionRegions(people, settings.confidence, canvas.width, canvas.height)
       .map(r => ({ x: r.x * sx, y: r.y * sy, width: r.width * sx, height: r.height * sy })),
     warnings: [...new Set(warnings)] };
