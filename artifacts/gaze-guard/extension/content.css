@@ -1,0 +1,16 @@
+/* Loaded before the DOM to reduce first-paint exposure. JavaScript releases
+   excluded sites / disabled protection when Chrome storage is available. */
+html:not([data-gg-disabled]) img:not([data-gg-ready]) {
+  visibility: hidden !important;
+}
+html:not([data-gg-disabled]) img[data-gg-blocked] {
+  visibility: visible !important;
+  filter: brightness(0) !important;
+  background: #243d36 !important;
+}
+html:not([data-gg-disabled]) [data-gg-background-pending] {
+  background-image: none !important;
+}
+html:not([data-gg-disabled]) video[poster]:not([data-gg-video-ready]) {
+  visibility: hidden !important;
+}

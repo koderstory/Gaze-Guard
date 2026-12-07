@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Gaze Guard"
+description = "Private, on-device Chrome extension for blurring female-appearing bodies while keeping heads visible. Includes an image test lab, local settings, and an installable extension download."
+version = "1.0.0"
+id = "artifacts/gaze-guard"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22938
+
+[services.development]
+run = "pnpm --filter @workspace/gaze-guard run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/gaze-guard", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/gaze-guard/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22938"
+BASE_PATH = "/"
