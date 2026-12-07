@@ -1,15 +1,18 @@
-# [Project name]
+# Gaze Guard
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A Chrome extension and companion image lab for private, on-device body blurring.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/gaze-guard run dev` — companion website (use its managed workflow)
+- `pnpm --filter @workspace/gaze-guard run extension:build` — build Chrome-loadable folder and ZIP
+- `pnpm --filter @workspace/gaze-guard test` — geometry and settings tests
+- `pnpm --filter @workspace/gaze-guard test:models` — CPU model smoke test, with companion workflow running
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- The extension/companion does not use a backend, database or external AI API.
 
 ## Stack
 
@@ -22,23 +25,33 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/gaze-guard/extension/`: MV3 extension, content scanning, popup, offscreen inference.
+- `artifacts/gaze-guard/src/shared/`: settings, model configuration, detector and masking geometry.
+- `artifacts/gaze-guard/src/pages/`: companion interface and actual local image lab.
+- `artifacts/gaze-guard/tools/`: reproducible extension packaging and model smoke test.
+- `artifacts/gaze-guard/EXTENSION-README.md` and `PRIVACY.md`: installation, limits and privacy.
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- The website is not an installed extension and must never claim to protect other tabs. Settings are transferred explicitly by JSON export/import.
+- TensorFlow.js through Human was chosen instead of the proposed ONNX stack to combine compatible face/body models with a standalone appearance classifier, without age or identity models.
+- Temporary pre-scan covering and error blocking are distinct from uncertainty: uncertainty follows the user's narrower filtering rule.
+- Rectangular masks are an early-release compromise, not precise body segmentation. Never claim perfect coverage or publish accuracy figures without evaluation.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+Installable unpacked Chrome extension, settings and exceptions, a local upload-based detector lab, and download/install help. Not published on the Chrome Web Store.
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+See `.agents/memory/protection-scope.md` for the user's approved filtering and release scope.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Runtime, model shards and license files must remain bundled in the extension; no runtime CDN.
+- Generated downloads, model copies and build output are ignored by Git. `predev` and `build` reconstruct them.
+- The model smoke test uses a non-explicit generated illustration; it is not an accuracy benchmark or an installed-Chrome test.
+- Building the Vite app from the shell requires its artifact `PORT` and `BASE_PATH`; typechecking does not.
 
 ## Pointers
 

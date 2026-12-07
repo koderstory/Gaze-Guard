@@ -8,7 +8,7 @@ let queued = new Set<HTMLElement>();
 let running = 0;
 const MAX_CONCURRENT = 2;
 const results = new Map<string, ImageReply>();
-const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number }>();
+const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; replacement?: string; originalFilter?: string; filterPriority?: string }>();
 
 function setRootState() {
   active = settings.enabled && !isExcluded(location.hostname, settings);
@@ -27,7 +27,8 @@ function restore(element: HTMLElement) {
     else element.style.removeProperty(property);
     if (state.kind === 'video') {
       (element as HTMLVideoElement).poster = state.original;
-      element.style.removeProperty('filter');
+      if (state.originalFilter) element.style.setProperty('filter', state.originalFilter, state.filterPriority);
+      else element.style.removeProperty('filter');
     }
   }
   for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
@@ -85,10 +86,12 @@ function pump() {
     const previous = states.get(element);
     if (previous?.key === source.source && previous.generation === generation) continue;
     const property = source.kind === 'img' ? 'content' : 'background-image';
-    const state = {
+    const state: NonNullable<ReturnType<typeof states.get>> = {
       key: source.source, kind: source.kind, generation,
       original: source.kind === 'video' ? (element as HTMLVideoElement).poster : element.style.getPropertyValue(property),
       priority: element.style.getPropertyPriority(property),
+      originalFilter: element.style.getPropertyValue('filter'),
+      filterPriority: element.style.getPropertyPriority('filter'),
     };
     states.set(element, state);
     if (source.kind === 'img') element.removeAttribute('data-gg-ready');
@@ -96,6 +99,10 @@ function pump() {
     running++;
     void analyze(source.source).then(reply => {
       if (states.get(element) !== state || state.generation !== generation || !active) return;
+      if (element instanceof HTMLVideoElement && (!element.paused || element.currentTime > 0)) {
+        element.setAttribute('data-gg-video-ready', '');
+        return; // Thumbnail processing must never conceal a now-playing video.
+      }
       // Ignore results for replaced src/srcset resources.
       if (element instanceof HTMLImageElement && (element.currentSrc || element.src) !== state.key) {
         restore(element); enqueue(element); return;
@@ -103,7 +110,10 @@ function pump() {
       if (reply.ok && reply.protected && reply.dataUrl) {
         if (source.kind === 'img') element.style.setProperty('content', `url("${reply.dataUrl}")`, 'important');
         if (source.kind === 'background') element.style.setProperty('background-image', `url("${reply.dataUrl}")`, 'important');
-        if (source.kind === 'video') (element as HTMLVideoElement).poster = reply.dataUrl;
+        if (source.kind === 'video') {
+          state.replacement = reply.dataUrl;
+          (element as HTMLVideoElement).poster = reply.dataUrl;
+        }
       } else if (!reply.ok && settings.blockOnError) {
         if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
@@ -148,7 +158,14 @@ const mutations = new MutationObserver(records => {
       if (element instanceof HTMLImageElement && (record.attributeName === 'src' || record.attributeName === 'srcset')) {
         restore(element);
       }
-      enqueue(element);
+      if (element instanceof HTMLVideoElement && record.attributeName === 'poster') {
+        const old = states.get(element);
+        if (old?.replacement === element.poster) continue;
+        if (old) old.original = element.poster;
+        restore(element);
+      }
+      if (record.attributeName === 'class' || record.attributeName === 'style') scan(element);
+      else enqueue(element);
     }
   }
   // Drop removed media and its source from page-local memory.
@@ -156,13 +173,21 @@ const mutations = new MutationObserver(records => {
     states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
   }
 });
-mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'class'] });
+mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'class', 'style', 'poster'] });
 document.addEventListener('load', event => {
   if (event.target instanceof HTMLImageElement) enqueue(event.target);
 }, true);
+document.addEventListener('error', event => {
+  if (!(event.target instanceof HTMLImageElement)) return;
+  if (settings.blockOnError) event.target.setAttribute('data-gg-blocked', '');
+  event.target.setAttribute('data-gg-ready', '');
+}, true);
 document.addEventListener('play', event => {
   if (event.target instanceof HTMLVideoElement) {
-    event.target.style.removeProperty('filter'); event.target.setAttribute('data-gg-video-ready', '');
+    const state = states.get(event.target);
+    if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
+    else event.target.style.removeProperty('filter');
+    event.target.setAttribute('data-gg-video-ready', '');
   }
 }, true);
 window.addEventListener('resize', () => scan(document));

@@ -8,6 +8,7 @@
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
     "build": "node tools/build-extension.mjs && vite build --config vite.config.ts",
     "extension:build": "node tools/build-extension.mjs",
+    "test:models": "node --experimental-strip-types tools/smoke-models.mjs",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.extension.json --noEmit"
@@ -63,6 +64,7 @@
     "fflate": "^0.8.3",
     "framer-motion": "catalog:",
     "input-otp": "^1.4.2",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "catalog:",
     "next-themes": "^0.4.6",
     "react": "catalog:",

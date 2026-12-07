@@ -2,6 +2,7 @@ import Human from '@vladmandic/human';
 import type { GraphModel, Tensor } from '@vladmandic/human';
 import { protectionRegions, clampRegion, type LocatedPerson, type Region } from './geometry';
 import type { ProtectionSettings } from './settings';
+import { modelConfig } from './model-config';
 
 export interface AnalysisResult {
   width: number;
@@ -25,35 +26,22 @@ async function loadModels(base: string, progress: (message: string) => void): Pr
   assetBase = base;
   loading = (async () => {
     progress('Loading private, on-device detection models…');
-    const config = {
-      backend: 'webgl' as const,
-      modelBasePath: base,
-      cacheModels: false,
-      cacheSensitivity: 0,
-      debug: false,
-      async: false,
-      warmup: 'none' as const,
-      filter: { enabled: false, return: false },
-      face: {
-        enabled: true,
-        detector: { modelPath: 'blazeface.json', maxDetected: 20, minConfidence: .45, minSize: 16, rotation: false, return: false, skipFrames: 0, skipTime: 0 },
-        mesh: { enabled: false }, iris: { enabled: false }, attention: { enabled: false },
-        description: { enabled: false }, emotion: { enabled: false },
-        antispoof: { enabled: false }, liveness: { enabled: false }, gear: { enabled: false },
-      },
-      body: { enabled: true, modelPath: 'movenet-multipose.json', maxDetected: 6, minConfidence: .25, skipFrames: 0, skipTime: 0 },
-      hand: { enabled: false }, object: { enabled: false },
-      gesture: { enabled: false }, segmentation: { enabled: false },
-    };
-    instance = new Human(config);
+    instance = new Human(modelConfig(base));
     // CPU is deliberately the fallback: no remotely fetched WASM or executable code.
-    try { await instance.init(); } catch {
-      instance = new Human({ ...config, backend: 'cpu' });
+    try {
+      await instance.init();
+      if (instance.tf.getBackend() !== 'webgl') {
+        instance.config.backend = 'cpu';
+        await instance.init();
+      }
+    } catch {
+      instance.config.backend = 'cpu';
       await instance.init();
     }
     await instance.load();
     genderModel = await instance.tf.loadGraphModel(`${base}gender.json`);
-    if (!instance.models.loaded() || !genderModel) throw new Error('The local detection models did not load. Please reload and try again.');
+    if (instance.models.stats().modelStats.filter(model => model.loaded).length < 2 || !genderModel)
+      throw new Error('The local detection models did not load. Please reload and try again.');
     progress('Models ready. Detecting people…');
   })().catch(error => { loading = undefined; throw error; });
   return loading;
@@ -94,12 +82,13 @@ async function analyze(source: HTMLImageElement | HTMLCanvasElement, settings: P
     const head = clampRegion({ x, y, width, height }, canvas.width, canvas.height);
     if (head.width < 16 || head.height < 16) { faces.push({ head, femaleScore: null }); continue; }
     const input = tf.tidy(() => {
-      const pixels = tf.browser.fromPixels(canvas).toFloat().div(255).expandDims(0);
+      // Human's slim TFJS build intentionally omits Tensor method chaining.
+      const pixels = tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0);
       const cropped = tf.image.cropAndResize(pixels as Parameters<typeof tf.image.cropAndResize>[0],
         [[head.y / canvas.height, head.x / canvas.width, (head.y + head.height) / canvas.height,
           (head.x + head.width) / canvas.width]], [0], [64, 64]);
-      const gray = cropped.mul(tf.tensor1d([.2989, .587, .114])).sum(3, true);
-      return gray.sub(.5).mul(2);
+      const gray = tf.sum(tf.mul(cropped, tf.tensor1d([.2989, .587, .114])), 3, true);
+      return tf.mul(tf.sub(gray, .5), 2);
     });
     let output: Tensor | Tensor[] | undefined;
     try {
