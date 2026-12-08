@@ -29,3 +29,39 @@ export function protectionRegions(people: LocatedPerson[], confidence: number, w
       p.head ? clampRegion(p.head, width, height) : null))
     .filter(r => r.width > 0 && r.height > 0);
 }
+
+/** Resolve `object-position` to the fraction of free space taken before the image on each axis. */
+export function objectPosition(value: string): [number, number] {
+  const keywords: Record<string, number> = { center: .5, top: 0, bottom: 1, left: 0, right: 1 };
+  const axis = (token: string | undefined) => {
+    const percent = /^(-?[\d.]+)%$/.exec(token ?? '');
+    return percent ? Number(percent[1]) / 100 : keywords[token ?? 'center'] ?? .5;
+  };
+  const [first, second] = value.trim().split(/\s+/);
+  return [axis(first), axis(second)];
+}
+
+/**
+ * Where the drawn image sits inside its element box. Masks are positioned against this, so getting it wrong
+ * would paint the body rectangle somewhere else and leave the body visible.
+ */
+export function drawnImageBox(box: { width: number; height: number },
+  natural: { width: number; height: number }, fit: string, position: string) {
+  const ratio = natural.width / Math.max(1, natural.height);
+  let width = box.width;
+  let height = box.height;
+  if (fit === 'none') {
+    width = natural.width;
+    height = natural.height;
+  } else if (fit !== 'fill' && box.width > 0 && box.height > 0) {
+    const fits = fit === 'cover' ? ratio > box.width / box.height : ratio < box.width / box.height;
+    if (fits) width = box.height * ratio;
+    else height = box.width / ratio;
+    if (fit === 'scale-down') {
+      width = Math.min(width, natural.width);
+      height = Math.min(height, natural.height);
+    }
+  }
+  const [x, y] = objectPosition(position);
+  return { left: (box.width - width) * x, top: (box.height - height) * y, width, height };
+}
