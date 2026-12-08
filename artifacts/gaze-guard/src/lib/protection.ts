@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeSettings, type ProtectionSettings } from '../shared/settings';
+import { DEFAULT_SETTINGS, normalizeSettings, serializeSettings, type ProtectionSettings } from '../shared/settings';
 import type { AnalysisResult } from '../shared/detector';
 export { DEFAULT_SETTINGS };
 export type { ProtectionSettings, AnalysisResult };
@@ -12,7 +12,7 @@ export function saveSettings(settings: ProtectionSettings): void {
   localStorage.setItem(KEY, JSON.stringify(normalizeSettings(settings)));
 }
 export function downloadSettings(settings: ProtectionSettings): void {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(normalizeSettings(settings), null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([serializeSettings(settings)], { type: 'application/json' }));
   const anchor = document.createElement('a');
   anchor.href = url; anchor.download = 'gaze-guard-settings.json'; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);

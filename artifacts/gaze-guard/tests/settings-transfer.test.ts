@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  parseSettingsExport,
+  serializeSettings,
+} from '../src/shared/settings.ts';
+
+test('companion settings export imports without changing settings or exceptions', () => {
+  const settings = normalizeSettings({
+    enabled: false,
+    blurStrength: 48,
+    confidence: 0.82,
+    style: 'solid',
+    hideWhileScanning: false,
+    blockOnError: true,
+    excludedSites: ['Example.com', 'https://www.example.org/path'],
+  });
+
+  assert.deepEqual(parseSettingsExport(serializeSettings(settings)), settings);
+});
+
+test('import normalization clamps valid numeric values and cleans exceptions', () => {
+  const settings = {
+    enabled: true,
+    blurStrength: 120,
+    confidence: 0.99,
+    style: 'blur',
+    hideWhileScanning: true,
+    blockOnError: false,
+    excludedSites: ['https://EXAMPLE.com/path', 'bad host'],
+  };
+
+  assert.deepEqual(parseSettingsExport(JSON.stringify(settings)), {
+    ...DEFAULT_SETTINGS,
+    blurStrength: 64,
+    confidence: 0.95,
+    blockOnError: false,
+    excludedSites: ['example.com'],
+  });
+});
+
+test('invalid JSON and incomplete or malformed settings exports are rejected', () => {
+  const invalidExports = [
+    '{',
+    'null',
+    '[]',
+    JSON.stringify({ enabled: false, excludedSites: [] }),
+    JSON.stringify({ ...DEFAULT_SETTINGS, enabled: 'false' }),
+    JSON.stringify({ ...DEFAULT_SETTINGS, excludedSites: 'example.com' }),
+    JSON.stringify({ ...DEFAULT_SETTINGS, confidence: '0.8' }),
+  ];
+
+  for (const content of invalidExports) {
+    assert.throws(() => parseSettingsExport(content));
+  }
+});
