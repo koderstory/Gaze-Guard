@@ -23,13 +23,13 @@ async function download(url, destination) {
   if (!response.ok) throw new Error(`Asset download failed: ${url} (${response.status})`);
   await writeFile(destination, Buffer.from(await response.arrayBuffer()));
 }
-await Promise.all(['blazeface.json', 'blazeface.bin'].map(file => cp(path.join(human, 'models', file), path.join(models, file))));
+await Promise.all(['blazeface.json', 'blazeface.bin', 'faceres.json', 'faceres.bin'].map(file => cp(path.join(human, 'models', file), path.join(models, file))));
 await Promise.all(['gender.json', 'gender.bin', 'movenet-multipose.json', 'movenet-multipose.bin']
   .map(file => download(`${base}/models/${file}`, path.join(models, file))));
 await Promise.all(['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm', 'tfjs-backend-wasm-threaded-simd.wasm']
   .map(file => download(`${wasmBase}/${file}`, path.join(wasmDir, file))));
 // Validate local graph files and every referenced shard before packaging.
-for (const name of ['blazeface', 'gender', 'movenet-multipose']) {
+for (const name of ['blazeface', 'faceres', 'gender', 'movenet-multipose']) {
   const graph = JSON.parse(await readFile(path.join(models, `${name}.json`), 'utf8'));
   if (graph.format !== 'graph-model') throw new Error(`Invalid model: ${name}`);
   for (const group of graph.weightsManifest) for (const file of group.paths) await access(path.join(models, file));

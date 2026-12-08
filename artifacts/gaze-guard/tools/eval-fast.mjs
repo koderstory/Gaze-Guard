@@ -14,7 +14,7 @@ const human = new Human({
   warmup: 'none', filter: { enabled: false, return: false },
   face: { enabled: true, detector: { modelPath: 'blazeface.json', maxDetected: 12, minConfidence: 0.6, minSize: 16,
     rotation: false, return: false, skipFrames: 0, skipTime: 0 },
-  mesh: { enabled: false }, iris: { enabled: false }, attention: { enabled: false }, description: { enabled: false },
+  mesh: { enabled: process.env.MESH === '1' }, iris: { enabled: false }, attention: { enabled: false }, description: { enabled: true, modelPath: 'faceres.json', minConfidence: 0, skipFrames: 0, skipTime: 0 },
   emotion: { enabled: false }, antispoof: { enabled: false }, liveness: { enabled: false }, gear: { enabled: false } },
   body: { enabled: false }, hand: { enabled: false }, object: { enabled: false }, gesture: { enabled: false },
   segmentation: { enabled: false },
@@ -31,7 +31,9 @@ for (const item of cases) {
   const W = Math.round(decoded.width * scale), H = Math.round(decoded.height * scale);
   const input = tf.tidy(() => tf.image.resizeBilinear(tf.cast(tf.slice(
     tf.tensor3d(decoded.data, [decoded.height, decoded.width, 4], 'int32'), [0, 0, 0], [-1, -1, 3]), 'float32'), [H, W]));
+  const t0 = performance.now();
   const det = await human.detect(input);
+  const ms = Math.round(performance.now() - t0);
   const faces = [];
   for (const face of det.face) {
     const [x, y, w, h] = face.box;
@@ -49,8 +51,8 @@ for (const item of cases) {
       out[name] = +(await pred.data())[0].toFixed(2);
       tf.dispose([crop, pred]);
     }
-    faces.push({ score: +face.boxScore.toFixed(2), size: `${Math.round(w)}x${Math.round(h)}`, female: out });
+    faces.push({ faceres: `${face.gender}:${(face.genderScore ?? 0).toFixed(2)}`, score: +face.boxScore.toFixed(2), size: `${Math.round(w)}x${Math.round(h)}`, female: out });
   }
-  console.log(label, JSON.stringify(faces));
+  console.log(label, ms + 'ms', JSON.stringify(faces));
   tf.dispose(input);
 }

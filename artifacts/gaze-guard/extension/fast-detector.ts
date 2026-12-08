@@ -1,6 +1,5 @@
 import Human from '@vladmandic/human';
-import type { Config, GraphModel, Tensor } from '@vladmandic/human';
-import { clampRegion, type Region } from '../src/shared/geometry';
+import type { Config } from '@vladmandic/human';
 import type { ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification } from './messages';
 
@@ -17,8 +16,10 @@ export interface FastDetectResult {
 
 const MAX_DIM = 384;
 const MIN_FACE_SCORE = 0.6;
+// Tuned on user-reported YouTube samples (see tools/eval-fast.mjs); females scored margins 0.25-0.92.
+const FEMALE_MIN_MARGIN = 0.15;
+const MALE_MIN_MARGIN = 0.02;
 let instance: Human | undefined;
-let genderModel: GraphModel | undefined;
 let loading: Promise<void> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -59,7 +60,8 @@ function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 
       mesh: { enabled: false },
       iris: { enabled: false },
       attention: { enabled: false },
-      description: { enabled: false },
+      // faceres (MIT, bundled with Human) gives far better in-the-wild gender estimates than the old 64px grayscale model.
+      description: { enabled: true, modelPath: 'faceres.json', minConfidence: 0, skipFrames: 0, skipTime: 0 },
       emotion: { enabled: false },
       antispoof: { enabled: false },
       liveness: { enabled: false },
@@ -109,8 +111,6 @@ export function preloadFastModels(modelBase: string, wasmBase: string): Promise<
       await withTimeout(instance.init(), 4500, 'cpu init');
     }
     await withTimeout(instance.load(), 10000, 'model load');
-    genderModel = await withTimeout(instance.tf.loadGraphModel(`${modelBase}gender.json`), 10000, 'gender load');
-    if (!genderModel) throw new Error('Gender model failed to load.');
   })().catch(err => {
     loading = undefined;
     throw err;
@@ -131,13 +131,13 @@ export function fastDetectBlob(
 
 async function runDetect(
   blob: Blob,
-  settings: ProtectionSettings,
+  _settings: ProtectionSettings,
   modelBase: string,
   wasmBase: string,
 ): Promise<FastDetectResult> {
   const start = performance.now();
   await preloadFastModels(modelBase, wasmBase);
-  if (!instance || !genderModel) throw new Error('Detector unavailable');
+  if (!instance) throw new Error('Detector unavailable');
 
   const bitmap = await createImageBitmap(blob);
   try {
@@ -168,58 +168,26 @@ async function runDetect(
       };
     }
 
-    const { tf } = instance;
     let femaleCount = 0;
     let maleCount = 0;
     let bestFemale = 0;
     let bestMale = 0;
     let validFaces = 0;
-    const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
-    try {
-      for (const face of detected.face) {
-        const [x, y, w, h] = face.box;
-        // Expand BlazeFace's tight box by ~25% (shifted slightly upward) so gender.json sees
-        // hair, forehead, hijab, and chin context instead of just the inner face.
-        const padX = w * 0.22;
-        const padY = h * 0.25;
-        const head: Region = clampRegion(
-          { x: x - padX, y: y - padY * 1.15, width: w + padX * 2, height: h + padY * 2 },
-          width,
-          height,
-        );
-        // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
-        if ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16) continue;
-        validFaces++;
-        const input = tf.tidy(() => {
-          // Human's slim TFJS build intentionally omits Tensor method chaining.
-          const cropped = tf.image.cropAndResize(
-            pixels as Parameters<typeof tf.image.cropAndResize>[0],
-            [[head.y / height, head.x / width, (head.y + head.height) / height, (head.x + head.width) / width]],
-            [0],
-            [64, 64],
-          );
-          const gray = tf.sum(tf.mul(cropped, tf.tensor1d([0.2989, 0.587, 0.114])), 3, true);
-          return tf.mul(tf.sub(gray, 0.5), 2);
-        });
-        let output: Tensor | Tensor[] | undefined;
-        try {
-          output = genderModel.execute(input) as Tensor | Tensor[];
-          const scores = await (Array.isArray(output) ? output[0] : output).data();
-          const female = Number(scores[0]);
-          const male = Number(scores[1]);
-          if (Number.isFinite(female) && Number.isFinite(male)) {
-            if (female > bestFemale) bestFemale = female;
-            if (male > bestMale) bestMale = male;
-            if (female >= settings.confidence) femaleCount++;
-            else if (male >= settings.confidence || (1 - female) >= settings.confidence) maleCount++;
-          }
-        } finally {
-          tf.dispose(input);
-          if (output) tf.dispose(output);
-        }
+    for (const face of detected.face) {
+      const [, , w, h] = face.box;
+      // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
+      if ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16) continue;
+      validFaces++;
+      // faceres genderScore is a 0..1 margin from 50/50; convert to a probability for the badge.
+      const margin = Number(face.genderScore) || 0;
+      const probability = 0.5 + margin / 2;
+      if (face.gender === 'female') {
+        bestFemale = Math.max(bestFemale, probability);
+        if (margin >= FEMALE_MIN_MARGIN) femaleCount++;
+      } else if (face.gender === 'male') {
+        bestMale = Math.max(bestMale, probability);
+        if (margin >= MALE_MIN_MARGIN) maleCount++;
       }
-    } finally {
-      tf.dispose(pixels);
     }
 
     const classification: ImageClassification = femaleCount > 0
