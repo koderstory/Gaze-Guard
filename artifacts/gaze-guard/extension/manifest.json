@@ -23,6 +23,6 @@
     "match_about_blank": true
   }],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' http: https:; img-src 'self' data: blob:; worker-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http: https:; img-src 'self' data: blob:; worker-src 'self'"
   }
 }

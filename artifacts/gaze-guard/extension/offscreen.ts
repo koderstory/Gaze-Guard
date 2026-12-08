@@ -1,8 +1,15 @@
-import { fastScanBlob } from './fast-scan';
+import { fastDetectBlob, preloadFastModels } from './fast-detector';
+import { normalizeSettings } from '../src/shared/settings';
 import type { ImageRequest, ImageReply } from './messages';
 
 const MAX_BYTES = 12 * 1024 * 1024;
+const MODEL_BASE = chrome.runtime.getURL('models/');
+const WASM_BASE = chrome.runtime.getURL('wasm/');
+const cache = new Map<string, ImageReply>();
 let pending = 0;
+
+// Warm up WASM SIMD + BlazeFace + Gender immediately when offscreen starts.
+void preloadFastModels(MODEL_BASE, WASM_BASE).catch(() => {});
 
 function isSafeRemoteUrl(rawUrl: string): boolean {
   if (rawUrl.startsWith('data:')) return true;
@@ -42,19 +49,25 @@ async function imageBlob(source: string): Promise<Blob> {
 }
 
 async function process(message: ImageRequest): Promise<ImageReply> {
+  const cached = cache.get(message.source);
+  if (cached) return { ...cached, elapsedMs: 0 };
   const started = performance.now();
   const blob = await imageBlob(message.source);
-  const scan = await fastScanBlob(blob);
+  const settings = normalizeSettings(message.settings);
+  const scan = await fastDetectBlob(blob, settings, MODEL_BASE, WASM_BASE);
   const totalMs = Math.max(1, Math.round(performance.now() - started));
-  return {
+  const reply: ImageReply = {
     ok: true,
     protected: scan.keepBlurred,
     keepBlurred: scan.keepBlurred,
     classification: scan.classification,
-    skinPercent: scan.skinPercent,
+    count: scan.femaleCount,
     elapsedMs: totalMs,
-    backend: 'fast-scan',
+    backend: scan.backend,
   };
+  if (cache.size >= 300) cache.delete(cache.keys().next().value!);
+  cache.set(message.source, reply);
+  return reply;
 }
 
 chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string }, sender, respond) => {

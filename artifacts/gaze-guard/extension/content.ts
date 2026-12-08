@@ -46,17 +46,15 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
     return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
   }
   const ms = typeof reply.elapsedMs === 'number' ? ` · ${reply.elapsedMs}ms` : '';
-  const skin = typeof reply.skinPercent === 'number' ? ` (${reply.skinPercent}%)` : '';
+  const engine = reply.backend ? ` (${reply.backend})` : '';
   switch (reply.classification) {
-    case 'no_human': return { state: 'no_human', label: `No human${ms}` };
-    case 'human_likely': return { state: 'human_likely', label: `Human likely${skin}${ms}` };
-    case 'needs_check': return { state: 'needs_check', label: `Needs check${skin}${ms}` };
-    case 'male_inside': return { state: 'male_inside', label: `Male inside${ms}` };
-    case 'female_inside': return { state: 'female_inside', label: `Female inside${ms}` };
-    case 'uncertain': return { state: 'uncertain', label: `Uncertain${ms}` };
+    case 'no_human': return { state: 'no_human', label: `No human${ms}${engine}` };
+    case 'male_inside': return { state: 'male_inside', label: `Male inside${ms}${engine}` };
+    case 'female_inside': return { state: 'female_inside', label: `Female inside${ms}${engine}` };
+    case 'uncertain': return { state: 'uncertain', label: `Uncertain${ms}${engine}` };
     default: return reply.protected
-      ? { state: 'human_likely', label: `Human likely${skin}${ms}` }
-      : { state: 'no_human', label: `No human${ms}` };
+      ? { state: 'female_inside', label: `Female inside${ms}${engine}` }
+      : { state: 'no_human', label: `No human${ms}${engine}` };
   }
 }
 

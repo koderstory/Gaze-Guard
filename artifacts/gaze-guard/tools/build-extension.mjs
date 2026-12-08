@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'extension-build');
 const models = path.resolve(root, '../../generated-artifacts/gaze-guard/models');
+const wasmDir = path.resolve(root, '../../generated-artifacts/gaze-guard/wasm');
 const human = path.join(root, 'node_modules/@vladmandic/human');
 const revision = 'bc66dc53bac03c96d35a7e6daaf717e72f3985f5';
 const base = `https://raw.githubusercontent.com/vladmandic/human-models/${revision}`;
+const wasmBase = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist';
 await mkdir(models, { recursive: true });
+await mkdir(wasmDir, { recursive: true });
 await mkdir(output, { recursive: true });
 
 async function download(url, destination) {
@@ -23,6 +26,8 @@ async function download(url, destination) {
 await Promise.all(['blazeface.json', 'blazeface.bin'].map(file => cp(path.join(human, 'models', file), path.join(models, file))));
 await Promise.all(['gender.json', 'gender.bin', 'movenet-multipose.json', 'movenet-multipose.bin']
   .map(file => download(`${base}/models/${file}`, path.join(models, file))));
+await Promise.all(['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm', 'tfjs-backend-wasm-threaded-simd.wasm']
+  .map(file => download(`${wasmBase}/${file}`, path.join(wasmDir, file))));
 // Validate local graph files and every referenced shard before packaging.
 for (const name of ['blazeface', 'gender', 'movenet-multipose']) {
   const graph = JSON.parse(await readFile(path.join(models, `${name}.json`), 'utf8'));
@@ -53,6 +58,7 @@ for (const file of ['manifest.json', 'content.css', 'offscreen.html', 'popup.htm
 await cp(path.join(root, 'EXTENSION-README.md'), path.join(output, 'README.md'));
 await cp(path.join(root, 'PRIVACY.md'), path.join(output, 'PRIVACY.md'));
 await cp(models, path.join(output, 'models'), { recursive: true });
+await cp(wasmDir, path.join(output, 'wasm'), { recursive: true });
 
 // Reproducible PNG icons without a system imaging dependency.
 function crc32(bytes) {
