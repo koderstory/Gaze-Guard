@@ -4,6 +4,7 @@ A Chrome extension and companion image lab for private, on-device body blurring.
 
 ## Run & Operate
 
+- `pnpm dev` — default root-level launch command for the Gaze Guard companion website; uses `PORT` and `BASE_PATH` when supplied, otherwise port `5173` and `/`.
 - `pnpm --filter @workspace/gaze-guard run dev` — companion website (use its managed workflow)
 - `pnpm --filter @workspace/gaze-guard run extension:build` — build Chrome-loadable folder and ZIP
 - `pnpm --filter @workspace/gaze-guard test` — geometry and settings tests
@@ -16,7 +17,7 @@ A Chrome extension and companion image lab for private, on-device body blurring.
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
+- pnpm workspaces, Node.js 20, TypeScript 5.9
 - API: Express 5
 - DB: PostgreSQL + Drizzle ORM
 - Validation: Zod (`zod/v4`), `drizzle-zod`

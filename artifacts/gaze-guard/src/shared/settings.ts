@@ -47,6 +47,33 @@ export function normalizeSettings(value: unknown): ProtectionSettings {
   };
 }
 
+export function serializeSettings(settings: unknown): string {
+  return JSON.stringify(normalizeSettings(settings), null, 2);
+}
+
+export function parseSettingsExport(text: string): ProtectionSettings {
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Settings export must be an object.');
+  }
+
+  const data = value as Record<string, unknown>;
+  const complete =
+    typeof data.enabled === 'boolean' &&
+    typeof data.blurStrength === 'number' &&
+    Number.isFinite(data.blurStrength) &&
+    typeof data.confidence === 'number' &&
+    Number.isFinite(data.confidence) &&
+    (data.style === 'blur' || data.style === 'solid') &&
+    typeof data.hideWhileScanning === 'boolean' &&
+    typeof data.blockOnError === 'boolean' &&
+    Array.isArray(data.excludedSites) &&
+    data.excludedSites.every((site) => typeof site === 'string');
+
+  if (!complete) throw new Error('Settings export is incomplete or invalid.');
+  return normalizeSettings(data);
+}
+
 export function isExcluded(hostname: string, settings: ProtectionSettings): boolean {
   return settings.excludedSites.some(site => hostname === site || hostname.endsWith(`.${site}`));
 }
