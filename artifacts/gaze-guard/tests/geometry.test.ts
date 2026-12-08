@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampRegion, subtractHead, protectionRegions } from '../src/shared/geometry.ts';
-import { normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
+import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
   x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
@@ -43,4 +43,10 @@ test('exceptions include subdomains but not lookalike domains', () => {
   assert.ok(!isExcluded('notexample.com',settings));
   assert.ok(!isExcluded('example.com.attacker.test',settings));
   assert.equal(normalizeHostname('https://user:password@example.com'),null);
+});
+test('the confidence setting scales onto the tuned detector margin', () => {
+  // Default confidence must reproduce the calibrated floor, or re-tuning the slider silently resets recall.
+  assert.equal(marginForConfidence(DEFAULT_SETTINGS.confidence, .15), .15);
+  assert.ok(marginForConfidence(.9, .15) > .15);
+  assert.ok(marginForConfidence(.5, .15) < .15);
 });

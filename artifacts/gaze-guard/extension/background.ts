@@ -2,6 +2,8 @@ import { DEFAULT_SETTINGS, isExcluded, normalizeSettings } from '../src/shared/s
 import type { ImageRequest, ImageReply } from './messages';
 
 let creating: Promise<void> | undefined;
+// Badge writes are per-tab; re-issuing them for every image cost two IPC round trips per thumbnail.
+const badged = new Set<number>();
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] });
   if (contexts.length) return;
@@ -54,10 +56,11 @@ chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string 
     const reply = await sendToOffscreen({
       target: 'offscreen', type: 'analyze', source: message.source, settings,
     });
-    if (reply.ok && reply.protected && tabId !== undefined)
+    if (reply.ok && reply.protected && tabId !== undefined && !badged.has(tabId)) {
+      badged.add(tabId);
       await chrome.action.setBadgeBackgroundColor({ tabId, color: '#37745f' });
-    if (reply.ok && reply.protected && tabId !== undefined)
       await chrome.action.setBadgeText({ tabId, text: 'ON' });
+    }
     return reply;
   })().then(respond).catch(err => respond({ ok: false, error: err instanceof Error ? err.message.slice(0, 64) : 'Analysis failed' }));
   return true;

@@ -1,6 +1,6 @@
 import Human from '@vladmandic/human';
 import type { Config } from '@vladmandic/human';
-import type { ProtectionSettings } from '../src/shared/settings';
+import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification } from './messages';
 
 export interface FastDetectResult {
@@ -22,6 +22,8 @@ const MALE_MIN_MARGIN = 0.02;
 let instance: Human | undefined;
 let loading: Promise<void> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
+// Reused across scans: one canvas instead of one allocation per image.
+let canvas: HTMLCanvasElement | undefined;
 
 function suppressWebGpuProbe() {
   // Human unconditionally probes navigator.gpu.requestAdapter() during init,
@@ -123,32 +125,48 @@ export function fastDetectBlob(
   settings: ProtectionSettings,
   modelBase: string,
   wasmBase: string,
+  natural?: { width: number; height: number },
 ): Promise<FastDetectResult> {
-  const task = queue.then(() => runDetect(blob, settings, modelBase, wasmBase));
+  const task = queue.then(() => runDetect(blob, settings, modelBase, wasmBase, natural));
   queue = task.catch(() => {});
   return task;
 }
 
+// Decode straight to the size the model needs instead of decoding a full-resolution original first.
+function resizeHint(natural?: { width: number; height: number }): ImageBitmapOptions | undefined {
+  if (!natural?.width || !natural.height) return undefined;
+  const scale = Math.min(1, MAX_DIM / Math.max(natural.width, natural.height));
+  if (scale === 1) return undefined;
+  return {
+    resizeWidth: Math.max(1, Math.round(natural.width * scale)),
+    resizeHeight: Math.max(1, Math.round(natural.height * scale)),
+    resizeQuality: 'low',
+  };
+}
+
 async function runDetect(
   blob: Blob,
-  _settings: ProtectionSettings,
+  settings: ProtectionSettings,
   modelBase: string,
   wasmBase: string,
+  natural?: { width: number; height: number },
 ): Promise<FastDetectResult> {
   const start = performance.now();
   await preloadFastModels(modelBase, wasmBase);
   if (!instance) throw new Error('Detector unavailable');
+  const femaleMargin = marginForConfidence(settings.confidence, FEMALE_MIN_MARGIN);
 
-  const bitmap = await createImageBitmap(blob);
+  const bitmap = await createImageBitmap(blob, resizeHint(natural));
   try {
     // Keep the original aspect ratio: squashing portrait Shorts thumbnails distorts faces.
     const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement('canvas');
+    canvas ??= document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // No willReadFrequently: these pixels are only drawn and handed to the model, never read back.
+    const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas unavailable');
     ctx.drawImage(bitmap, 0, 0, width, height);
 
@@ -183,7 +201,7 @@ async function runDetect(
       const probability = 0.5 + margin / 2;
       if (face.gender === 'female') {
         bestFemale = Math.max(bestFemale, probability);
-        if (margin >= FEMALE_MIN_MARGIN) femaleCount++;
+        if (margin >= femaleMargin) femaleCount++;
       } else if (face.gender === 'male') {
         bestMale = Math.max(bestMale, probability);
         if (margin >= MALE_MIN_MARGIN) maleCount++;

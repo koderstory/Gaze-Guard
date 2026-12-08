@@ -1,20 +1,20 @@
 /* Loaded before the DOM to reduce first-paint exposure without turning pages blank white.
    JavaScript releases excluded sites / disabled protection when Chrome storage is available. */
 html:not([data-gg-disabled]):not([data-gg-no-pending]) img:not([data-gg-ready]) {
-  filter: blur(22px) !important;
+  filter: blur(var(--gg-blur, 22px)) !important;
   transition: filter 120ms ease-out;
 }
 html:not([data-gg-disabled]) img[data-gg-flagged-blur] {
-  filter: blur(22px) !important;
+  filter: blur(var(--gg-blur, 22px)) !important;
 }
 html:not([data-gg-disabled]) img[data-gg-blocked] {
   filter: blur(26px) brightness(0.55) !important;
 }
 html:not([data-gg-disabled]):not([data-gg-no-pending]) [data-gg-background-pending] {
-  filter: blur(22px) !important;
+  filter: blur(var(--gg-blur, 22px)) !important;
 }
 html:not([data-gg-disabled]):not([data-gg-no-pending]) video[poster]:not([data-gg-video-ready]) {
-  filter: blur(22px) !important;
+  filter: blur(var(--gg-blur, 22px)) !important;
   transition: filter 120ms ease-out;
 }
 [data-gg-flag] {
