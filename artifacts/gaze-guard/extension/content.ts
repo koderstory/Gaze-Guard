@@ -61,8 +61,12 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
 
 function setRootState() {
   active = settings.enabled && !isExcluded(location.hostname, settings);
-  document.documentElement?.toggleAttribute('data-gg-disabled', !active);
-  document.documentElement?.toggleAttribute('data-gg-no-pending', !settings.hideWhileScanning);
+  const root = document.documentElement;
+  root?.toggleAttribute('data-gg-disabled', !active);
+  root?.toggleAttribute('data-gg-no-pending', !settings.hideWhileScanning);
+  // Written only when it changes: this element is inside the observed mutation subtree.
+  const blur = `${settings.blurStrength}px`;
+  if (root && root.style.getPropertyValue('--gg-blur') !== blur) root.style.setProperty('--gg-blur', blur);
 }
 const style = document.createElement('style');
 style.textContent = 'html[data-gg-no-pending] img:not([data-gg-blocked]),html[data-gg-no-pending] video[poster]{filter:none}';
@@ -203,7 +207,8 @@ function pump() {
     if (source.kind === 'background' && settings.hideWhileScanning) element.setAttribute('data-gg-background-pending', '');
     setFlag(element, 'scanning', 'Scanning…');
     running++;
-    void analyze(source.source).then(reply => {
+    void analyze(source.source, element instanceof HTMLImageElement
+      ? { width: element.naturalWidth, height: element.naturalHeight } : undefined).then(reply => {
       if (states.get(element) !== state || state.generation !== generation || !active) return;
       if (element instanceof HTMLVideoElement && (!element.paused || element.currentTime > 0)) {
         element.setAttribute('data-gg-video-ready', '');
@@ -237,7 +242,7 @@ function pump() {
   }
 }
 
-function sendMessageSafe(payload: { type: 'analyze'; source: string }): Promise<ImageReply> {
+function sendMessageSafe(payload: { type: 'analyze'; source: string; width?: number; height?: number }): Promise<ImageReply> {
   return new Promise<ImageReply>(resolve => {
     const timer = window.setTimeout(() => resolve({ ok: false, error: 'Scan timed out' }), 10000);
     try {
@@ -258,14 +263,14 @@ function sendMessageSafe(payload: { type: 'analyze'; source: string }): Promise<
   });
 }
 
-async function analyze(source: string): Promise<ImageReply> {
+async function analyze(source: string, natural?: { width: number; height: number }): Promise<ImageReply> {
   const cached = results.get(source);
   if (cached) return cached;
   const existing = inFlight.get(source);
   if (existing) return existing;
   const request = (async (): Promise<ImageReply> => {
     try {
-      const reply = await sendMessageSafe({ type: 'analyze', source });
+      const reply = await sendMessageSafe({ type: 'analyze', source, width: natural?.width, height: natural?.height });
       if (results.size >= 120) results.delete(results.keys().next().value!);
       // Only short-lived per-page memory, never Chrome storage / browsing history.
       results.set(source, reply);
@@ -301,11 +306,7 @@ const mutations = new MutationObserver(records => {
         if (old) old.original = element.poster;
         restore(element);
       }
-      if (record.attributeName === 'style') {
-        if (element.style.backgroundImage) enqueue(element);
-      } else {
-        enqueue(element);
-      }
+      enqueue(element);
     }
   }
   // Drop removed media and its source from page-local memory.

@@ -54,7 +54,8 @@ async function process(message: ImageRequest): Promise<ImageReply> {
   const started = performance.now();
   const blob = await imageBlob(message.source);
   const settings = normalizeSettings(message.settings);
-  const scan = await fastDetectBlob(blob, settings, MODEL_BASE, WASM_BASE);
+  const scan = await fastDetectBlob(blob, settings, MODEL_BASE, WASM_BASE,
+    message.width && message.height ? { width: message.width, height: message.height } : undefined);
   const totalMs = Math.max(1, Math.round(performance.now() - started));
   const reply: ImageReply = {
     ok: true,

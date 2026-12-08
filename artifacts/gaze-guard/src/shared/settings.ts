@@ -77,3 +77,12 @@ export function parseSettingsExport(text: string): ProtectionSettings {
 export function isExcluded(hostname: string, settings: ProtectionSettings): boolean {
   return settings.excludedSites.some(site => hostname === site || hostname.endsWith(`.${site}`));
 }
+
+/**
+ * Confidence is a 0.5-0.95 probability, but the fast detector's faceres model reports a margin from 50/50.
+ * Scale the setting onto the calibrated margin so the default reproduces today's threshold and raising it
+ * actually tightens detection instead of being ignored.
+ */
+export function marginForConfidence(confidence: number, tunedMargin: number): number {
+  return tunedMargin * (confidence / DEFAULT_SETTINGS.confidence);
+}

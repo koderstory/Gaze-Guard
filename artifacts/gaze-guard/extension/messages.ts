@@ -10,6 +10,9 @@ export interface ImageRequest {
   type: 'analyze';
   source: string;
   settings?: ProtectionSettings;
+  /** Natural pixel size, when the page knows it, so the image decodes at scan size instead of full resolution. */
+  width?: number;
+  height?: number;
 }
 export interface ImageReply {
   ok: boolean;
