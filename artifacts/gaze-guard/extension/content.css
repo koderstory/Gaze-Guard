@@ -64,3 +64,14 @@ html:not([data-gg-disabled]) img[data-gg-masked] {
   backdrop-filter: blur(var(--gg-blur, 22px)) !important;
 }
 html[data-gg-disabled] [data-gg-mask] { display: none !important; }
+
+/* Solid style: the same rectangles, filled instead of blurred. Falls back to a dark veil only when the
+   element geometry is unusable and no cell can be placed. */
+html[data-gg-solid] [data-gg-mask] > i {
+  background: #243d36 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-gg-solid] [data-gg-flagged-blur] {
+  filter: blur(calc(var(--gg-blur, 22px) / 2)) brightness(0.18) !important;
+}

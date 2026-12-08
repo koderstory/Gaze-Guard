@@ -14,7 +14,7 @@ const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const masks = new WeakMap<HTMLElement, HTMLDivElement>();
-const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; regions?: NormalizedRegion[]; replacement?: string; originalFilter?: string; filterPriority?: string }>();
+const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; replacement?: string; originalFilter?: string; filterPriority?: string }>();
 
 type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
 
@@ -51,27 +51,30 @@ function clearMasks(element: HTMLElement) {
   }
 }
 
+const FULL: NormalizedRegion[] = [{ x: 0, y: 0, width: 1, height: 1 }];
+
 /** object-fit and object-position decide where the drawn image sits inside the element box. */
-function drawnBox(image: HTMLImageElement) {
-  const rect = image.getBoundingClientRect();
-  const style = getComputedStyle(image);
+function drawnBox(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  if (!(element instanceof HTMLImageElement)) return { left: 0, top: 0, width: rect.width, height: rect.height, rect };
+  const style = getComputedStyle(element);
   const box = drawnImageBox({ width: rect.width, height: rect.height },
-    { width: image.naturalWidth, height: image.naturalHeight }, style.objectFit, style.objectPosition);
+    { width: element.naturalWidth, height: element.naturalHeight }, style.objectFit, style.objectPosition);
   return { ...box, rect };
 }
 
-/** Cover each body rectangle and never the head, so it stays sharp. Returns false if geometry is unusable. */
-function applyMasks(image: HTMLImageElement, regions: NormalizedRegion[]): boolean {
-  const host = image.parentElement;
-  if (!host || !active || !image.isConnected) return false;
-  const box = drawnBox(image);
+/** Cover each rectangle and never the head, so it stays sharp. Returns false if geometry is unusable. */
+function applyMasks(element: HTMLElement, regions: NormalizedRegion[]): boolean {
+  const host = element.parentElement;
+  if (!host || !active || !element.isConnected) return false;
+  const box = drawnBox(element);
   if (!(box.width > 0 && box.height > 0)) return false;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-  let container = masks.get(image);
+  let container = masks.get(element);
   if (!container) {
     container = document.createElement('div');
     container.setAttribute('data-gg-mask', '');
-    masks.set(image, container);
+    masks.set(element, container);
   }
   if (container.parentElement !== host) host.append(container);
   const hostRect = host.getBoundingClientRect();
@@ -115,6 +118,7 @@ function setRootState() {
   const root = document.documentElement;
   root?.toggleAttribute('data-gg-disabled', !active);
   root?.toggleAttribute('data-gg-no-pending', !settings.hideWhileScanning);
+  root?.toggleAttribute('data-gg-solid', settings.style === 'solid');
   // Written only when it changes: this element is inside the observed mutation subtree.
   const blur = `${settings.blurStrength}px`;
   if (root && root.style.getPropertyValue('--gg-blur') !== blur) root.style.setProperty('--gg-blur', blur);
@@ -279,12 +283,14 @@ function pump() {
           (element as HTMLVideoElement).poster = reply.dataUrl;
         }
       } else if (reply.ok && reply.keepBlurred) {
-        // Mask the body and leave the head sharp. Any other media falls back to covering the whole element,
-        // which is also what keeps background images and video posters covered instead of released.
-        const masked = element instanceof HTMLImageElement && reply.regions?.length
-          ? applyMasks(element, reply.regions) : false;
-        if (masked && reply.regions) {
-          state.regions = reply.regions;
+        // Blur: mask the body rectangles and leave the head sharp. Solid: fill those rectangles opaquely, or the
+        // whole element when no body box exists, which is the lab's solid style. Anything else that cannot be
+        // masked falls back to covering the whole element rather than being left uncovered.
+        const cells = element instanceof HTMLImageElement && reply.regions?.length ? reply.regions
+          : settings.style === 'solid' ? FULL : null;
+        const masked = cells ? applyMasks(element, cells) : false;
+        if (masked && cells) {
+          state.cells = cells;
           element.setAttribute('data-gg-masked', '');
         } else {
           element.setAttribute('data-gg-flagged-blur', '');
@@ -399,7 +405,7 @@ document.addEventListener('play', event => {
 let resizeTimer: number | undefined;
 function relayoutMasks() {
   for (const [element, state] of states) {
-    if (state.regions && element.isConnected && element instanceof HTMLImageElement) applyMasks(element, state.regions);
+    if (state.cells && element.isConnected) applyMasks(element, state.cells);
   }
 }
 window.addEventListener('resize', () => {
