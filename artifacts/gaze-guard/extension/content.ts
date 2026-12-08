@@ -14,7 +14,7 @@ const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const masks = new WeakMap<HTMLElement, HTMLDivElement>();
-const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; replacement?: string; originalFilter?: string; filterPriority?: string }>();
+const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; originalFilter?: string; filterPriority?: string }>();
 
 type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
 
@@ -275,21 +275,14 @@ function pump() {
       if (element instanceof HTMLImageElement && (element.currentSrc || element.src) !== state.key) {
         restore(element); enqueue(element); return;
       }
-      if (reply.ok && reply.protected && reply.dataUrl) {
-        if (source.kind === 'img') element.style.setProperty('content', `url("${reply.dataUrl}")`, 'important');
-        if (source.kind === 'background') element.style.setProperty('background-image', `url("${reply.dataUrl}")`, 'important');
-        if (source.kind === 'video') {
-          state.replacement = reply.dataUrl;
-          (element as HTMLVideoElement).poster = reply.dataUrl;
-        }
-      } else if (reply.ok && reply.keepBlurred) {
+      if (reply.ok && reply.keepBlurred) {
         // Blur: mask the body rectangles and leave the head sharp. Solid: fill those rectangles opaquely, or the
         // whole element when no body box exists, which is the lab's solid style. Anything else that cannot be
         // masked falls back to covering the whole element rather than being left uncovered.
-        const cells = element instanceof HTMLImageElement && reply.regions?.length ? reply.regions
-          : settings.style === 'solid' ? FULL : null;
-        const masked = cells ? applyMasks(element, cells) : false;
-        if (masked && cells) {
+        let cells: NormalizedRegion[] | null = null;
+        if (element instanceof HTMLImageElement && reply.regions?.length) cells = reply.regions;
+        else if (settings.style === 'solid') cells = FULL;
+        const masked = cells ? applyMasks(element, cells) : false;        if (masked && cells) {
           state.cells = cells;
           element.setAttribute('data-gg-masked', '');
         } else {
@@ -369,7 +362,6 @@ const mutations = new MutationObserver(records => {
       }
       if (element instanceof HTMLVideoElement && record.attributeName === 'poster') {
         const old = states.get(element);
-        if (old?.replacement === element.poster) continue;
         if (old) old.original = element.poster;
         restore(element);
       }
