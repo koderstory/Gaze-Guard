@@ -35,7 +35,7 @@ function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 
     backend,
     modelBasePath: modelBase,
     wasmPath: wasmBase,
-    wasmPlatformFetch: true,
+    wasmPlatformFetch: false,
     cacheModels: false,
     cacheSensitivity: 0,
     debug: false,
@@ -71,15 +71,31 @@ function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 
   };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+    promise.then(
+      val => { clearTimeout(timer); resolve(val); },
+      err => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
 export function preloadFastModels(modelBase: string, wasmBase: string): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     suppressWebGpuProbe();
-    // Prefer WASM SIMD (fast and reliable in MV3 offscreen docs), fall back to WebGL then CPU.
+    // Prefer single-threaded WASM SIMD (fast and reliable in MV3 offscreen docs without worker deadlocks),
+    // fall back to WebGL then CPU.
     for (const backend of ['wasm', 'webgl', 'cpu'] as const) {
       try {
         const candidate = new Human(fastModelConfig(modelBase, wasmBase, backend));
-        await candidate.init();
+        if (backend === 'wasm') {
+          // Disable multithreaded WASM before init() so TFJS loads tfjs-backend-wasm-simd.wasm
+          // directly instead of trying to spawn a threaded worker script that hangs in offscreen.html.
+          candidate.tf.env().set('WASM_HAS_MULTITHREAD_SUPPORT', false);
+        }
+        await withTimeout(candidate.init(), 4500, `${backend} init`);
         if (candidate.tf.getBackend() === backend) {
           instance = candidate;
           break;
@@ -88,10 +104,10 @@ export function preloadFastModels(modelBase: string, wasmBase: string): Promise<
     }
     if (!instance) {
       instance = new Human(fastModelConfig(modelBase, wasmBase, 'cpu'));
-      await instance.init();
+      await withTimeout(instance.init(), 4500, 'cpu init');
     }
-    await instance.load();
-    genderModel = await instance.tf.loadGraphModel(`${modelBase}gender.json`);
+    await withTimeout(instance.load(), 10000, 'model load');
+    genderModel = await withTimeout(instance.tf.loadGraphModel(`${modelBase}gender.json`), 10000, 'gender load');
     if (!genderModel) throw new Error('Gender model failed to load.');
   })().catch(err => {
     loading = undefined;

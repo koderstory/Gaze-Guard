@@ -243,7 +243,13 @@ async function analyze(source: string): Promise<ImageReply> {
   if (existing) return existing;
   const request = (async (): Promise<ImageReply> => {
     try {
-      const reply = await chrome.runtime.sendMessage({ type: 'analyze', source }) as ImageReply;
+      const reply = await Promise.race([
+        chrome.runtime.sendMessage({ type: 'analyze', source }) as Promise<ImageReply>,
+        new Promise<ImageReply>(resolve => window.setTimeout(
+          () => resolve({ ok: false, error: 'Scan timed out' }),
+          10000,
+        )),
+      ]);
       if (!reply) throw new Error('Detector unavailable.');
       if (results.size >= 120) results.delete(results.keys().next().value!);
       // Only short-lived per-page memory, never Chrome storage / browsing history.
