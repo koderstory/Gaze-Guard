@@ -16,6 +16,7 @@ export interface FastDetectResult {
 }
 
 const MAX_DIM = 384;
+const MIN_FACE_SCORE = 0.6;
 let instance: Human | undefined;
 let genderModel: GraphModel | undefined;
 let loading: Promise<void> | undefined;
@@ -48,8 +49,8 @@ function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 
       detector: {
         modelPath: 'blazeface.json',
         maxDetected: 12,
-        minConfidence: 0.3,
-        minSize: 10,
+        minConfidence: 0.6,
+        minSize: 16,
         rotation: false,
         return: false,
         skipFrames: 0,
@@ -138,10 +139,12 @@ async function runDetect(
   await preloadFastModels(modelBase, wasmBase);
   if (!instance || !genderModel) throw new Error('Detector unavailable');
 
-  const bitmap = await createImageBitmap(blob, { resizeWidth: MAX_DIM, resizeQuality: 'medium' });
+  const bitmap = await createImageBitmap(blob);
   try {
-    const width = Math.max(1, Math.min(MAX_DIM, bitmap.width));
-    const height = Math.max(1, Math.min(MAX_DIM, Math.round((bitmap.height / Math.max(1, bitmap.width)) * width)));
+    // Keep the original aspect ratio: squashing portrait Shorts thumbnails distorts faces.
+    const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -170,6 +173,7 @@ async function runDetect(
     let maleCount = 0;
     let bestFemale = 0;
     let bestMale = 0;
+    let validFaces = 0;
     const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
     try {
       for (const face of detected.face) {
@@ -183,7 +187,9 @@ async function runDetect(
           width,
           height,
         );
-        if (head.width < 10 || head.height < 10) continue;
+        // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
+        if ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16) continue;
+        validFaces++;
         const input = tf.tidy(() => {
           // Human's slim TFJS build intentionally omits Tensor method chaining.
           const cropped = tf.image.cropAndResize(
@@ -220,7 +226,9 @@ async function runDetect(
       ? 'female_inside'
       : maleCount > 0
         ? 'male_inside'
-        : 'uncertain';
+        : validFaces > 0
+          ? 'uncertain'
+          : 'no_human';
     const rawScore = classification === 'female_inside'
       ? bestFemale
       : classification === 'male_inside'
@@ -230,7 +238,7 @@ async function runDetect(
     return {
       classification,
       keepBlurred: femaleCount > 0,
-      faces: detected.face.length,
+      faces: validFaces,
       femaleCount,
       maleCount,
       score: Math.round(rawScore * 100),

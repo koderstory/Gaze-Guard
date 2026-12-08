@@ -46,7 +46,7 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
     return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
   }
   const pct = typeof reply.score === 'number' && reply.score > 0 ? ` ${reply.score}%` : '';
-  const ms = typeof reply.elapsedMs === 'number' ? ` · ${reply.elapsedMs}ms` : '';
+  const ms = typeof reply.elapsedMs === 'number' ? (reply.elapsedMs === 0 ? ' · cached' : ` · ${reply.elapsedMs}ms`) : '';
   const engine = reply.backend ? ` (${reply.backend})` : '';
   switch (reply.classification) {
     case 'no_human': return { state: 'no_human', label: `No human${ms}${engine}` };

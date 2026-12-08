@@ -1,3 +1,4 @@
 - [Protection scope](protection-scope.md) — user chose female appearance only, uncertain people visible, still images and thumbnails first.
 - [Local model runtime](local-model-runtime.md) — Human's slim TensorFlow runtime needs function-style ops; static types can hide missing Tensor methods.
-- [Extension ZIP delivery](extension-delivery.md) — user asked to receive updated extension ZIP builds directly in chat.
+- [Extension ZIP delivery](extension-delivery.md) — share the direct dev-URL ZIP link in chat; .zip asset cards can't be downloaded.
+- [Detection thresholds](detection-thresholds.md) — low face-score floors caused marble/male false positives; check with the eval harness first.

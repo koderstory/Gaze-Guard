@@ -11,7 +11,7 @@ export interface ProtectionSettings {
 export const DEFAULT_SETTINGS: ProtectionSettings = {
   enabled: true,
   blurStrength: 32,
-  confidence: 0.58,
+  confidence: 0.65,
   style: 'blur',
   hideWhileScanning: true,
   blockOnError: true,
@@ -36,7 +36,7 @@ export function normalizeSettings(value: unknown): ProtectionSettings {
   return {
     enabled: bool(data.enabled, true),
     blurStrength: number(data.blurStrength, 32, 12, 64),
-    confidence: number(data.confidence, .58, .5, .95),
+    confidence: number(data.confidence, .65, .5, .95),
     style: data.style === 'solid' ? 'solid' : 'blur',
     hideWhileScanning: bool(data.hideWhileScanning, true),
     blockOnError: bool(data.blockOnError, true),
