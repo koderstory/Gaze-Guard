@@ -2,11 +2,11 @@
 
 The extension runs image analysis on the user's own device. There is no cloud AI endpoint, analytics service, account, advertising tracker, face-recognition database or browsing-history collection.
 
-**Network requests:** To analyze a website's image, Gaze Guard may fetch its original image URL from that website or image CDN using Chrome host permissions. Fetches omit credentials and the referrer and reject redirects. Such requests still disclose the network information inherent in any image request, such as an IP address, to that original server. Packaged models and runtime code are loaded locally, without a runtime CDN.
+**Network requests:** To analyze a website's image, Gaze Guard may fetch its original image URL from that website or image CDN using Chrome host permissions. Fetches omit credentials and the referrer and are abandoned when a redirect leads to a local network or otherwise unsupported address. Such requests still disclose the network information inherent in any image request, such as an IP address, to that original server. Packaged models and runtime code are loaded locally, without a runtime CDN.
 
 **Local storage:** Only configuration and website exceptions are persisted in Chrome local extension storage (not sync). Website exceptions necessarily contain the hostnames the user enters. The companion website stores its independent settings in that website's localStorage. Neither keeps image bytes, appearance results, face crops or browsing logs in persistent storage.
 
-**Temporary memory:** Decoded images, model tensors, derived protection images, and a bounded cache of analysis results exist temporarily in memory to protect current page media. Temporary face crops are disposed after classification. There is no identity matching and no age inference. In-memory caches are released as pages close or settings change; model parameters remain in memory while the analysis document is open.
+**Temporary memory:** Decoded images, model tensors, page overlay masks, and a bounded cache of analysis results exist temporarily in memory to protect current page media. Temporary face crops are disposed after classification. There is no identity matching and no age inference. In-memory caches are released as pages close or settings change; model parameters remain in memory while the analysis document is open.
 
 **Scope:** Female appearance estimates are fallible and do not establish anyone's gender identity. Uncertain people are left visible under this release's selected policy. See the README and settings for coverage limits.
 

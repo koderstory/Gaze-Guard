@@ -49,7 +49,18 @@ function clearMasks(element: HTMLElement) {
     container.remove();
     masks.delete(element);
   }
+  sizes.unobserve(element);
 }
+
+const sizes = new ResizeObserver(entries => {
+  for (const entry of entries) {
+    const element = entry.target as HTMLElement;
+    const state = states.get(element);
+    // Cards resize without a window resize (carousels, sidebars, container queries); stale pixel
+    // offsets would leave the body uncovered.
+    if (state?.cells && element.isConnected) cover(element, state.cells);
+  }
+});
 
 const FULL: NormalizedRegion[] = [{ x: 0, y: 0, width: 1, height: 1 }];
 
@@ -67,9 +78,13 @@ function drawnBox(element: HTMLElement) {
 function applyMasks(element: HTMLElement, regions: NormalizedRegion[]): boolean {
   const host = element.parentElement;
   if (!host || !active || !element.isConnected) return false;
+  const hostStyle = getComputedStyle(host);
+  // A contents box has no box of its own, so an absolute child would be placed against some other
+  // ancestor and the mask would cover the wrong pixels. Let the caller fall back to covering everything.
+  if (hostStyle.display === 'contents') return false;
   const box = drawnBox(element);
   if (!(box.width > 0 && box.height > 0)) return false;
-  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  if (hostStyle.position === 'static') host.style.position = 'relative';
   let container = masks.get(element);
   if (!container) {
     container = document.createElement('div');
@@ -77,6 +92,7 @@ function applyMasks(element: HTMLElement, regions: NormalizedRegion[]): boolean 
     masks.set(element, container);
   }
   if (container.parentElement !== host) host.append(container);
+  sizes.observe(element);
   const hostRect = host.getBoundingClientRect();
   Object.assign(container.style, {
     left: `${box.rect.left - hostRect.left - host.clientLeft + host.scrollLeft}px`,
@@ -93,6 +109,18 @@ function applyMasks(element: HTMLElement, regions: NormalizedRegion[]): boolean 
     return cell;
   }));
   return true;
+}
+
+/** Mask, or cover the whole element when masking is not possible. Never leave it uncovered. */
+function cover(element: HTMLElement, cells: NormalizedRegion[] | null) {
+  if (cells && applyMasks(element, cells)) {
+    element.setAttribute('data-gg-masked', '');
+    element.removeAttribute('data-gg-flagged-blur');
+  } else {
+    clearMasks(element);
+    element.removeAttribute('data-gg-masked');
+    element.setAttribute('data-gg-flagged-blur', '');
+  }
 }
 
 function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string } {
@@ -282,12 +310,8 @@ function pump() {
         let cells: NormalizedRegion[] | null = null;
         if (element instanceof HTMLImageElement && reply.regions?.length) cells = reply.regions;
         else if (settings.style === 'solid') cells = FULL;
-        const masked = cells ? applyMasks(element, cells) : false;        if (masked && cells) {
-          state.cells = cells;
-          element.setAttribute('data-gg-masked', '');
-        } else {
-          element.setAttribute('data-gg-flagged-blur', '');
-        }
+        state.cells = cells ?? undefined;
+        cover(element, cells);
       } else if (!reply.ok && settings.blockOnError) {
         if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
@@ -370,7 +394,7 @@ const mutations = new MutationObserver(records => {
   }
   // Drop removed media and its source from page-local memory.
   for (const [element, state] of states) if (!element.isConnected) {
-    clearFlag(element); states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
+    clearFlag(element); clearMasks(element); states.delete(element); observer.unobserve(element); results.delete(state.key); queued.delete(element);
   }
 });
 mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
@@ -397,7 +421,7 @@ document.addEventListener('play', event => {
 let resizeTimer: number | undefined;
 function relayoutMasks() {
   for (const [element, state] of states) {
-    if (state.cells && element.isConnected) applyMasks(element, state.cells);
+    if (state.cells && element.isConnected) cover(element, state.cells);
   }
 }
 window.addEventListener('resize', () => {

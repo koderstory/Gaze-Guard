@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { zipSync, strToU8, zlibSync } from 'fflate';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, cp, readdir, access } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, cp, readdir, access, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +15,8 @@ const base = `https://raw.githubusercontent.com/vladmandic/human-models/${revisi
 const wasmBase = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist';
 await mkdir(models, { recursive: true });
 await mkdir(wasmDir, { recursive: true });
-await mkdir(output, { recursive: true });
+// Start clean: a stale package would otherwise be zipped back in file by file.
+await rm(output, { recursive: true, force: true });
 
 async function download(url, destination) {
   try { await access(destination); return; } catch { /* Rebuild the generated asset. */ }
@@ -57,8 +58,14 @@ for (const file of ['manifest.json', 'content.css', 'offscreen.html', 'popup.htm
   await cp(path.join(root, 'extension', file), path.join(output, file));
 await cp(path.join(root, 'EXTENSION-README.md'), path.join(output, 'README.md'));
 await cp(path.join(root, 'PRIVACY.md'), path.join(output, 'PRIVACY.md'));
-await cp(models, path.join(output, 'models'), { recursive: true });
-await cp(wasmDir, path.join(output, 'wasm'), { recursive: true });
+// Package only what the extension loads: no body-pose model, no gender model, no threaded WASM build.
+// Those exist for the companion site and were 9.8 MB of the 15.8 MB ZIP.
+const packagedModels = ['blazeface.json', 'blazeface.bin', 'faceres.json', 'faceres.bin'];
+const packagedWasm = ['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm'];
+await mkdir(path.join(output, 'models'), { recursive: true });
+await mkdir(path.join(output, 'wasm'), { recursive: true });
+await Promise.all(packagedModels.map(file => cp(path.join(models, file), path.join(output, 'models', file))));
+await Promise.all(packagedWasm.map(file => cp(path.join(wasmDir, file), path.join(output, 'wasm', file))));
 
 // Reproducible PNG icons without a system imaging dependency.
 function crc32(bytes) {
