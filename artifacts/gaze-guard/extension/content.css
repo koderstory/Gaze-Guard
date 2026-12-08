@@ -4,7 +4,7 @@ html:not([data-gg-disabled]):not([data-gg-no-pending]) img:not([data-gg-ready]) 
   filter: blur(var(--gg-blur, 22px)) !important;
   transition: filter 120ms ease-out;
 }
-html:not([data-gg-disabled]) img[data-gg-flagged-blur] {
+html:not([data-gg-disabled]) [data-gg-flagged-blur] {
   filter: blur(var(--gg-blur, 22px)) !important;
 }
 html:not([data-gg-disabled]) img[data-gg-blocked] {
@@ -43,3 +43,24 @@ html:not([data-gg-disabled]):not([data-gg-no-pending]) video[poster]:not([data-g
 [data-gg-flag][data-gg-flag-state="uncertain"] { background: rgba(71, 85, 105, 0.88) !important; }
 [data-gg-flag][data-gg-flag-state="error"] { background: rgba(153, 27, 27, 0.92) !important; }
 html[data-gg-disabled] [data-gg-flag] { display: none !important; }
+
+/* Region masking: the body rectangles are painted over, the head is not, so it stays sharp.
+   backdrop-filter covers whatever is painted behind the cell without reading image pixels. */
+html:not([data-gg-disabled]):not([data-gg-no-pending]) img[data-gg-masked],
+html:not([data-gg-disabled]) img[data-gg-masked] {
+  filter: none !important;
+}
+[data-gg-mask] {
+  position: absolute !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  z-index: 2147483639 !important;
+}
+[data-gg-mask] > i {
+  position: absolute !important;
+  display: block !important;
+  background: rgba(36, 61, 54, 0.22) !important;
+  -webkit-backdrop-filter: blur(var(--gg-blur, 22px)) !important;
+  backdrop-filter: blur(var(--gg-blur, 22px)) !important;
+}
+html[data-gg-disabled] [data-gg-mask] { display: none !important; }

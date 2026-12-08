@@ -6,6 +6,12 @@ export type ImageClassification =
   | 'male_inside'
   | 'female_inside'
   | 'uncertain';
+export interface NormalizedRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export interface ImageRequest {
   type: 'analyze';
   source: string;
@@ -25,5 +31,7 @@ export interface ImageReply {
   backend?: string;
   dataUrl?: string;
   count?: number;
+  /** Body-only mask rectangles normalized to 0-1, each with the head cut out. */
+  regions?: NormalizedRegion[];
   error?: string;
 }

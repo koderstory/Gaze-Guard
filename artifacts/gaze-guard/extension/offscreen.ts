@@ -64,6 +64,7 @@ async function process(message: ImageRequest): Promise<ImageReply> {
     classification: scan.classification,
     score: scan.score,
     count: scan.femaleCount,
+    regions: scan.regions,
     elapsedMs: totalMs,
     backend: scan.backend,
   };

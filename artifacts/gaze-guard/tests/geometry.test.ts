@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRegion, subtractHead, protectionRegions } from '../src/shared/geometry.ts';
+import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition } from '../src/shared/geometry.ts';
 import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
@@ -49,4 +49,36 @@ test('the confidence setting scales onto the tuned detector margin', () => {
   assert.equal(marginForConfidence(DEFAULT_SETTINGS.confidence, .15), .15);
   assert.ok(marginForConfidence(.9, .15) > .15);
   assert.ok(marginForConfidence(.5, .15) < .15);
+});
+test('a clipped cover image is placed against the element box, not the natural size', () => {
+  // 16:9 source in a 4:3 box: covering it overflows horizontally and centres the overflow.
+  const box = drawnImageBox({ width: 300, height: 225 }, { width: 1600, height: 900 }, 'cover', '50% 50%');
+  assert.equal(box.width, 225 * (1600 / 900));
+  assert.equal(box.height, 225);
+  assert.ok(box.left < 0);
+  assert.equal(box.top, 0);
+});
+test('contain letterboxes instead of overflowing', () => {
+  const box = drawnImageBox({ width: 300, height: 300 }, { width: 1600, height: 900 }, 'contain', 'center');
+  assert.equal(box.width, 300);
+  assert.equal(box.height, 300 / (1600 / 900));
+  assert.equal(box.left, 0);
+  assert.ok(box.top > 0);
+});
+test('object-position moves along the free space and falls back to centre', () => {
+  assert.deepEqual(objectPosition('0% 100%'), [0, 1]);
+  assert.deepEqual(objectPosition('left top'), [0, 0]);
+  assert.deepEqual(objectPosition('100%'), [1, .5]);
+  assert.deepEqual(objectPosition('25% 75%'), [.25, .75]);
+  assert.deepEqual(objectPosition(''), [.5, .5]);
+  assert.deepEqual(objectPosition('garbage'), [.5, .5]);
+});
+// A mask that lands off the body would leave it visible, so the mapping must match where the image is drawn.
+test('a body region maps inside the drawn image area', () => {
+  const box = drawnImageBox({ width: 300, height: 169 }, { width: 1280, height: 720 }, 'cover', '50% 50%');
+  const region = { x: .25, y: .5, width: .5, height: .5 };
+  const left = box.left + region.x * box.width;
+  const top = box.top + region.y * box.height;
+  assert.ok(left + region.width * box.width > 0 && left < 300);
+  assert.ok(top + region.height * box.height > 0 && top < 169);
 });

@@ -1,5 +1,6 @@
+import { drawnImageBox } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isExcluded, normalizeSettings, type ProtectionSettings } from '../src/shared/settings';
-import type { ImageReply } from './messages';
+import type { ImageReply, NormalizedRegion } from './messages';
 
 let settings = DEFAULT_SETTINGS;
 let active = true;
@@ -12,7 +13,8 @@ const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
-const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; replacement?: string; originalFilter?: string; filterPriority?: string }>();
+const masks = new WeakMap<HTMLElement, HTMLDivElement>();
+const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; regions?: NormalizedRegion[]; replacement?: string; originalFilter?: string; filterPriority?: string }>();
 
 type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
 
@@ -39,6 +41,55 @@ function clearFlag(element: HTMLElement) {
     badge.remove();
     flags.delete(element);
   }
+}
+
+function clearMasks(element: HTMLElement) {
+  const container = masks.get(element);
+  if (container) {
+    container.remove();
+    masks.delete(element);
+  }
+}
+
+/** object-fit and object-position decide where the drawn image sits inside the element box. */
+function drawnBox(image: HTMLImageElement) {
+  const rect = image.getBoundingClientRect();
+  const style = getComputedStyle(image);
+  const box = drawnImageBox({ width: rect.width, height: rect.height },
+    { width: image.naturalWidth, height: image.naturalHeight }, style.objectFit, style.objectPosition);
+  return { ...box, rect };
+}
+
+/** Cover each body rectangle and never the head, so it stays sharp. Returns false if geometry is unusable. */
+function applyMasks(image: HTMLImageElement, regions: NormalizedRegion[]): boolean {
+  const host = image.parentElement;
+  if (!host || !active || !image.isConnected) return false;
+  const box = drawnBox(image);
+  if (!(box.width > 0 && box.height > 0)) return false;
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  let container = masks.get(image);
+  if (!container) {
+    container = document.createElement('div');
+    container.setAttribute('data-gg-mask', '');
+    masks.set(image, container);
+  }
+  if (container.parentElement !== host) host.append(container);
+  const hostRect = host.getBoundingClientRect();
+  Object.assign(container.style, {
+    left: `${box.rect.left - hostRect.left - host.clientLeft + host.scrollLeft}px`,
+    top: `${box.rect.top - hostRect.top - host.clientTop + host.scrollTop}px`,
+    width: `${box.rect.width}px`,
+    height: `${box.rect.height}px`,
+  });
+  container.replaceChildren(...regions.map(region => {
+    const cell = document.createElement('i');
+    cell.style.left = `${box.left + region.x * box.width}px`;
+    cell.style.top = `${box.top + region.y * box.height}px`;
+    cell.style.width = `${region.width * box.width}px`;
+    cell.style.height = `${region.height * box.height}px`;
+    return cell;
+  }));
+  return true;
 }
 
 function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string } {
@@ -84,7 +135,8 @@ function restore(element: HTMLElement) {
       else element.style.removeProperty('filter');
     }
   }
-  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  clearMasks(element);
   clearFlag(element);
   states.delete(element);
 }
@@ -227,7 +279,16 @@ function pump() {
           (element as HTMLVideoElement).poster = reply.dataUrl;
         }
       } else if (reply.ok && reply.keepBlurred) {
-        if (source.kind === 'img') element.setAttribute('data-gg-flagged-blur', '');
+        // Mask the body and leave the head sharp. Any other media falls back to covering the whole element,
+        // which is also what keeps background images and video posters covered instead of released.
+        const masked = element instanceof HTMLImageElement && reply.regions?.length
+          ? applyMasks(element, reply.regions) : false;
+        if (masked && reply.regions) {
+          state.regions = reply.regions;
+          element.setAttribute('data-gg-masked', '');
+        } else {
+          element.setAttribute('data-gg-flagged-blur', '');
+        }
       } else if (!reply.ok && settings.blockOnError) {
         if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
@@ -328,13 +389,22 @@ document.addEventListener('play', event => {
     const state = states.get(event.target);
     if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
     else event.target.style.removeProperty('filter');
+    // Playback must not stay covered by a paused-thumbnail mask.
+    clearMasks(event.target);
+    event.target.removeAttribute('data-gg-masked');
+    event.target.removeAttribute('data-gg-flagged-blur');
     event.target.setAttribute('data-gg-video-ready', '');
   }
 }, true);
 let resizeTimer: number | undefined;
+function relayoutMasks() {
+  for (const [element, state] of states) {
+    if (state.regions && element.isConnected && element instanceof HTMLImageElement) applyMasks(element, state.regions);
+  }
+}
 window.addEventListener('resize', () => {
   window.clearTimeout(resizeTimer);
-  resizeTimer = window.setTimeout(() => scan(document), 250);
+  resizeTimer = window.setTimeout(() => { relayoutMasks(); scan(document); }, 250);
 });
 let scrollTimer: number | undefined;
 window.addEventListener('scroll', () => {
