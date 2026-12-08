@@ -19,8 +19,7 @@
     "js": ["content.js"],
     "css": ["content.css"],
     "run_at": "document_start",
-    "all_frames": true,
-    "match_about_blank": true
+    "all_frames": true
   }],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http: https:; img-src 'self' data: blob:; worker-src 'self'"

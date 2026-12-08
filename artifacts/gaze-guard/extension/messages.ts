@@ -16,6 +16,7 @@ export interface ImageReply {
   protected?: boolean;
   keepBlurred?: boolean;
   classification?: ImageClassification;
+  score?: number;
   skinPercent?: number;
   elapsedMs?: number;
   backend?: string;

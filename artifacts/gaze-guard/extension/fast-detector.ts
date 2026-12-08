@@ -10,11 +10,12 @@ export interface FastDetectResult {
   faces: number;
   femaleCount: number;
   maleCount: number;
+  score?: number;
   backend: string;
   elapsedMs: number;
 }
 
-const MAX_DIM = 256;
+const MAX_DIM = 384;
 let instance: Human | undefined;
 let genderModel: GraphModel | undefined;
 let loading: Promise<void> | undefined;
@@ -46,9 +47,9 @@ function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 
       enabled: true,
       detector: {
         modelPath: 'blazeface.json',
-        maxDetected: 10,
-        minConfidence: 0.45,
-        minSize: 16,
+        maxDetected: 12,
+        minConfidence: 0.3,
+        minSize: 10,
         rotation: false,
         return: false,
         skipFrames: 0,
@@ -167,12 +168,22 @@ async function runDetect(
     const { tf } = instance;
     let femaleCount = 0;
     let maleCount = 0;
+    let bestFemale = 0;
+    let bestMale = 0;
     const pixels = tf.tidy(() => tf.expandDims(tf.div(tf.cast(tf.browser.fromPixels(canvas), 'float32'), 255), 0));
     try {
       for (const face of detected.face) {
         const [x, y, w, h] = face.box;
-        const head: Region = clampRegion({ x, y, width: w, height: h }, width, height);
-        if (head.width < 12 || head.height < 12) continue;
+        // Expand BlazeFace's tight box by ~25% (shifted slightly upward) so gender.json sees
+        // hair, forehead, hijab, and chin context instead of just the inner face.
+        const padX = w * 0.22;
+        const padY = h * 0.25;
+        const head: Region = clampRegion(
+          { x: x - padX, y: y - padY * 1.15, width: w + padX * 2, height: h + padY * 2 },
+          width,
+          height,
+        );
+        if (head.width < 10 || head.height < 10) continue;
         const input = tf.tidy(() => {
           // Human's slim TFJS build intentionally omits Tensor method chaining.
           const cropped = tf.image.cropAndResize(
@@ -191,6 +202,8 @@ async function runDetect(
           const female = Number(scores[0]);
           const male = Number(scores[1]);
           if (Number.isFinite(female) && Number.isFinite(male)) {
+            if (female > bestFemale) bestFemale = female;
+            if (male > bestMale) bestMale = male;
             if (female >= settings.confidence) femaleCount++;
             else if (male >= settings.confidence || (1 - female) >= settings.confidence) maleCount++;
           }
@@ -208,6 +221,11 @@ async function runDetect(
       : maleCount > 0
         ? 'male_inside'
         : 'uncertain';
+    const rawScore = classification === 'female_inside'
+      ? bestFemale
+      : classification === 'male_inside'
+        ? bestMale
+        : Math.max(bestFemale, bestMale);
 
     return {
       classification,
@@ -215,6 +233,7 @@ async function runDetect(
       faces: detected.face.length,
       femaleCount,
       maleCount,
+      score: Math.round(rawScore * 100),
       backend,
       elapsedMs: Math.max(1, Math.round(performance.now() - start)),
     };

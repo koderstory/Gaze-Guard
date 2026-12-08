@@ -18,10 +18,23 @@ chrome.runtime.onInstalled.addListener(async details => {
   if (details.reason === 'install') await chrome.runtime.openOptionsPage();
 });
 
+function sendToOffscreen(payload: ImageRequest & { target: 'offscreen' }): Promise<ImageReply> {
+  return new Promise<ImageReply>(resolve => {
+    chrome.runtime.sendMessage(payload, (reply: ImageReply | undefined) => {
+      const err = chrome.runtime.lastError;
+      if (err || !reply) {
+        resolve({ ok: false, error: err?.message?.slice(0, 64) || 'Offscreen detector unavailable' });
+        return;
+      }
+      resolve(reply);
+    });
+  });
+}
+
 chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string }, sender, respond) => {
-  if (message.target === 'offscreen' || message.type !== 'analyze') return;
+  if (message.target === 'offscreen' || message.type !== 'analyze') return false;
   if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url) {
-    respond({ ok: false, error: 'Image requests must come from a protected web page.' }); return;
+    respond({ ok: false, error: 'Image requests must come from a protected web page.' }); return false;
   }
   const tabId = sender.tab.id;
   void (async (): Promise<ImageReply> => {
@@ -38,9 +51,9 @@ chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string 
         throw new Error('Local-network image addresses are not fetched.');
     }
     await ensureOffscreen();
-    const reply = await chrome.runtime.sendMessage({
+    const reply = await sendToOffscreen({
       target: 'offscreen', type: 'analyze', source: message.source, settings,
-    }) as ImageReply;
+    });
     if (reply.ok && reply.protected && tabId !== undefined)
       await chrome.action.setBadgeBackgroundColor({ tabId, color: '#37745f' });
     if (reply.ok && reply.protected && tabId !== undefined)

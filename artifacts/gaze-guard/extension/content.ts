@@ -45,15 +45,16 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
   if (!reply.ok) {
     return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
   }
+  const pct = typeof reply.score === 'number' && reply.score > 0 ? ` ${reply.score}%` : '';
   const ms = typeof reply.elapsedMs === 'number' ? ` · ${reply.elapsedMs}ms` : '';
   const engine = reply.backend ? ` (${reply.backend})` : '';
   switch (reply.classification) {
     case 'no_human': return { state: 'no_human', label: `No human${ms}${engine}` };
-    case 'male_inside': return { state: 'male_inside', label: `Male inside${ms}${engine}` };
-    case 'female_inside': return { state: 'female_inside', label: `Female inside${ms}${engine}` };
-    case 'uncertain': return { state: 'uncertain', label: `Uncertain${ms}${engine}` };
+    case 'male_inside': return { state: 'male_inside', label: `Male inside${pct}${ms}${engine}` };
+    case 'female_inside': return { state: 'female_inside', label: `Female inside${pct}${ms}${engine}` };
+    case 'uncertain': return { state: 'uncertain', label: `Uncertain${pct}${ms}${engine}` };
     default: return reply.protected
-      ? { state: 'female_inside', label: `Female inside${ms}${engine}` }
+      ? { state: 'female_inside', label: `Female inside${pct}${ms}${engine}` }
       : { state: 'no_human', label: `No human${ms}${engine}` };
   }
 }
@@ -236,6 +237,27 @@ function pump() {
   }
 }
 
+function sendMessageSafe(payload: { type: 'analyze'; source: string }): Promise<ImageReply> {
+  return new Promise<ImageReply>(resolve => {
+    const timer = window.setTimeout(() => resolve({ ok: false, error: 'Scan timed out' }), 10000);
+    try {
+      chrome.runtime.sendMessage(payload, (reply: ImageReply | undefined) => {
+        window.clearTimeout(timer);
+        // Always read chrome.runtime.lastError so Chrome never logs "Unchecked runtime.lastError".
+        const err = chrome.runtime.lastError;
+        if (err || !reply) {
+          resolve({ ok: false, error: 'Detector unavailable.' });
+          return;
+        }
+        resolve(reply);
+      });
+    } catch {
+      window.clearTimeout(timer);
+      resolve({ ok: false, error: 'Local detector unavailable.' });
+    }
+  });
+}
+
 async function analyze(source: string): Promise<ImageReply> {
   const cached = results.get(source);
   if (cached) return cached;
@@ -243,14 +265,7 @@ async function analyze(source: string): Promise<ImageReply> {
   if (existing) return existing;
   const request = (async (): Promise<ImageReply> => {
     try {
-      const reply = await Promise.race([
-        chrome.runtime.sendMessage({ type: 'analyze', source }) as Promise<ImageReply>,
-        new Promise<ImageReply>(resolve => window.setTimeout(
-          () => resolve({ ok: false, error: 'Scan timed out' }),
-          10000,
-        )),
-      ]);
-      if (!reply) throw new Error('Detector unavailable.');
+      const reply = await sendMessageSafe({ type: 'analyze', source });
       if (results.size >= 120) results.delete(results.keys().next().value!);
       // Only short-lived per-page memory, never Chrome storage / browsing history.
       results.set(source, reply);

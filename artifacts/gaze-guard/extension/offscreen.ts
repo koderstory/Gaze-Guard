@@ -61,6 +61,7 @@ async function process(message: ImageRequest): Promise<ImageReply> {
     protected: scan.keepBlurred,
     keepBlurred: scan.keepBlurred,
     classification: scan.classification,
+    score: scan.score,
     count: scan.femaleCount,
     elapsedMs: totalMs,
     backend: scan.backend,
