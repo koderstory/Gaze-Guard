@@ -1,7 +1,8 @@
 import Human from '@vladmandic/human';
 import type { Config } from '@vladmandic/human';
+import { clampRegion, protectionRegions, type Region } from '../src/shared/geometry';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
-import type { ImageClassification } from './messages';
+import type { ImageClassification, NormalizedRegion } from './messages';
 
 export interface FastDetectResult {
   classification: ImageClassification;
@@ -9,6 +10,8 @@ export interface FastDetectResult {
   faces: number;
   femaleCount: number;
   maleCount: number;
+  /** Body-only mask rectangles normalized to 0-1, each with the head cut out. */
+  regions: NormalizedRegion[];
   score?: number;
   backend: string;
   elapsedMs: number;
@@ -181,11 +184,13 @@ async function runDetect(
         faces: 0,
         femaleCount: 0,
         maleCount: 0,
+        regions: [],
         backend,
         elapsedMs: Math.max(1, Math.round(performance.now() - start)),
       };
     }
 
+    const heads: Array<{ head: Region; margin: number }> = [];
     let femaleCount = 0;
     let maleCount = 0;
     let bestFemale = 0;
@@ -201,7 +206,10 @@ async function runDetect(
       const probability = 0.5 + margin / 2;
       if (face.gender === 'female') {
         bestFemale = Math.max(bestFemale, probability);
-        if (margin >= femaleMargin) femaleCount++;
+        if (margin >= femaleMargin) {
+          femaleCount++;
+          heads.push({ head: clampRegion({ x: face.box[0], y: face.box[1], width: w, height: h }, width, height), margin });
+        }
       } else if (face.gender === 'male') {
         bestMale = Math.max(bestMale, probability);
         if (margin >= MALE_MIN_MARGIN) maleCount++;
@@ -227,6 +235,7 @@ async function runDetect(
       faces: validFaces,
       femaleCount,
       maleCount,
+      regions: bodyRegions(heads, femaleMargin, width, height),
       score: Math.round(rawScore * 100),
       backend,
       elapsedMs: Math.max(1, Math.round(performance.now() - start)),
@@ -234,4 +243,20 @@ async function runDetect(
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * Body rectangles below each confirmed face, with the head cut back out. This is the same widening the
+ * lab uses when no body box can be localised: a rectangle that over-covers rather than leaving skin exposed.
+ */
+function bodyRegions(heads: Array<{ head: Region; margin: number }>, confidence: number,
+  width: number, height: number): NormalizedRegion[] {
+  const people = heads.map(({ head, margin }) => {
+    const padding = head.width * 1.35;
+    const centre = head.x + head.width / 2;
+    return { femaleScore: margin, head, body: clampRegion({ x: centre - padding, y: head.y,
+      width: padding * 2, height: height - head.y }, width, height) };
+  });
+  return protectionRegions(people, confidence, width, height)
+    .map(r => ({ x: r.x / width, y: r.y / height, width: r.width / width, height: r.height / height }));
 }
