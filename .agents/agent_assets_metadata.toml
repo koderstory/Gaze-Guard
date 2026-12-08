@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "6wBGK8SktbEoYtKZqsZ9X"
+uri = "file://artifacts/gaze-guard/public/downloads/gaze-guard-extension.zip"
+type = "unspecified"
+title = "Gaze Guard Extension (Milestone 1 — WASM Fix)"
+description = "Unpacked Chrome MV3 extension bundle with single-threaded WASM SIMD BlazeFace + Gender detection and scan timeouts."
+logical_id = "3588d9ef-dcf8-416c-b357-a977da778377"
+content_hash = "sha256:fe9353cbaf8572e5be7db5d26805293a822a2d2a7722e02de76814845d25d558"
+size = 10221649
+mtime_ms = 1796692264859
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:03323bd8-20f0-4a2f-870d-502b610795b3/3588d9ef-dcf8-416c-b357-a977da778377/0548c9e0-e121-42a5-b7d8-8bec2b6df78d"
+storage_version_token = "1796692415055911"
+content_type = "application/octet-stream"
