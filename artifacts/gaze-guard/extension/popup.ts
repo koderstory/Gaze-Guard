@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeSettings, normalizeHostname, type ProtectionSettings } from '../src/shared/settings';
+import { DEFAULT_SETTINGS, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, type ProtectionSettings } from '../src/shared/settings';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => { $('feedback').textContent = text; };
@@ -46,7 +46,7 @@ $('siteForm').onsubmit = event => {
   input.value = ''; void persist();
 };
 $('export').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([serializeSettings(settings)], { type: 'application/json' }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'gaze-guard-settings.json'; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000); status('Settings exported.');
 };
@@ -56,9 +56,9 @@ $<HTMLInputElement>('import').onchange = async event => {
   if (!file) return;
   try {
     if (file.size > 100_000) throw new Error();
-    const parsed: unknown = JSON.parse(await file.text());
-    if (!parsed || typeof parsed !== 'object' || !('enabled' in parsed) || !('excludedSites' in parsed)) throw new Error();
-    settings = normalizeSettings(parsed); await persist(); status('Imported and saved settings.');
+    const imported = parseSettingsExport(await file.text());
+    await chrome.storage.local.set({ settings: imported });
+    settings = imported; render(); status('Imported and saved settings.');
   } catch { status('That file is not a valid Gaze Guard settings export.'); }
   input.value = '';
 };
