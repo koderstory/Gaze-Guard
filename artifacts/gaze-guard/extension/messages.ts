@@ -1,3 +1,4 @@
+/// <reference types="chrome" />
 import type { ProtectionSettings } from '../src/shared/settings';
 export type ImageClassification =
   | 'no_human'

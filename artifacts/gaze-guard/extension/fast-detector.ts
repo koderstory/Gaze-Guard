@@ -1,3 +1,4 @@
+/// <reference types="chrome" />
 import Human from '@vladmandic/human';
 import type { Config } from '@vladmandic/human';
 import { clampRegion, protectionRegions, type Region } from '../src/shared/geometry';

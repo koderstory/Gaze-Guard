@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, isExcluded, normalizeSettings } from '../src/shared/settings';
+/// <reference types="chrome" />
+import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings } from '../src/shared/settings';
 import type { ImageRequest, ImageReply } from './messages';
 
 let creating: Promise<void> | undefined;
@@ -41,7 +42,7 @@ chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string 
   const tabId = sender.tab.id;
   void (async (): Promise<ImageReply> => {
     const settings = normalizeSettings((await chrome.storage.local.get('settings')).settings);
-    if (!settings.enabled || isExcluded(new URL(sender.url!).hostname, settings)) return { ok: true, protected: false };
+    if (!settings.enabled || !isProtectedSite(new URL(sender.url!).hostname, settings)) return { ok: true, protected: false };
     if (typeof message.source !== 'string' || message.source.length > 6_000_000) throw new Error('Image exceeds the local analysis size limit.');
     if (!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(message.source)) {
       const url = new URL(message.source);

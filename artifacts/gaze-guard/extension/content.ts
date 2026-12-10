@@ -1,5 +1,6 @@
+/// <reference types="chrome" />
 import { drawnImageBox } from '../src/shared/geometry';
-import { DEFAULT_SETTINGS, isExcluded, normalizeSettings, type ProtectionSettings } from '../src/shared/settings';
+import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import type { ImageReply, NormalizedRegion } from './messages';
 
 let settings = DEFAULT_SETTINGS;
@@ -116,7 +117,7 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
 }
 
 function setRootState() {
-  active = settings.enabled && !isExcluded(location.hostname, settings);
+  active = settings.enabled && isProtectedSite(location.hostname, settings);
   const root = document.documentElement;
   root?.toggleAttribute('data-gg-disabled', !active);
   root?.toggleAttribute('data-gg-no-pending', !settings.hideWhileScanning);
@@ -417,14 +418,16 @@ window.addEventListener('scroll', () => {
   }, 120);
 }, { passive: true });
 
-async function refresh(next?: ProtectionSettings) {
+async function refresh(next?: unknown) {
   generation++; results.clear(); inFlight.clear(); queued.clear();
   for (const element of states.keys()) restore(element);
-  settings = next ?? normalizeSettings((await chrome.storage.local.get('settings')).settings);
+  // Resolve per-site overrides here: the stored settings are global, the applied ones are this host's.
+  settings = resolveSettings(location.hostname,
+    normalizeSettings(next ?? (await chrome.storage.local.get('settings')).settings));
   attachStyle(); scan(document);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings) void refresh(normalizeSettings(changes.settings.newValue));
+  if (area === 'local' && changes.settings) void refresh(changes.settings.newValue);
 });
 void refresh();
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });

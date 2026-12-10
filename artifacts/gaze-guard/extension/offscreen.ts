@@ -1,3 +1,4 @@
+/// <reference types="chrome" />
 import { fastDetectBlob, preloadFastModels } from './fast-detector';
 import { normalizeSettings } from '../src/shared/settings';
 import type { ImageRequest, ImageReply } from './messages';

@@ -1,3 +1,6 @@
+export type SiteMode = 'all' | 'listed';
+export type SiteStyleOverride = { style?: 'blur' | 'solid'; blurStrength?: number; confidence?: number };
+
 export interface ProtectionSettings {
   enabled: boolean;
   blurStrength: number;
@@ -6,7 +9,11 @@ export interface ProtectionSettings {
   hideWhileScanning: boolean;
   blockOnError: boolean;
   showBadges: boolean;
+  /** 'all' protects every site except the exceptions; 'listed' protects only the included sites. */
+  mode: SiteMode;
+  includedSites: string[];
   excludedSites: string[];
+  siteOverrides: Record<string, SiteStyleOverride>;
 }
 
 export const DEFAULT_SETTINGS: ProtectionSettings = {
@@ -17,7 +24,10 @@ export const DEFAULT_SETTINGS: ProtectionSettings = {
   hideWhileScanning: true,
   blockOnError: true,
   showBadges: true,
+  mode: 'all',
+  includedSites: [],
   excludedSites: [],
+  siteOverrides: {},
 };
 
 export function normalizeHostname(input: string): string | null {
@@ -43,11 +53,36 @@ export function normalizeSettings(value: unknown): ProtectionSettings {
     hideWhileScanning: bool(data.hideWhileScanning, true),
     blockOnError: bool(data.blockOnError, true),
     showBadges: bool(data.showBadges, true),
-    excludedSites: Array.isArray(data.excludedSites)
-      ? [...new Set(data.excludedSites.filter((x): x is string => typeof x === 'string')
-        .map(normalizeHostname).filter((x): x is string => !!x))].slice(0, 200)
-      : [],
+    mode: data.mode === 'listed' ? 'listed' : 'all',
+    includedSites: normalizeHostnames(data.includedSites),
+    excludedSites: normalizeHostnames(data.excludedSites),
+    siteOverrides: normalizeOverrides(data.siteOverrides),
   };
+}
+
+function normalizeHostnames(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((x): x is string => typeof x === 'string')
+      .map(normalizeHostname).filter((x): x is string => !!x))].slice(0, 200)
+    : [];
+}
+
+function normalizeOverrides(value: unknown): Record<string, SiteStyleOverride> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const overrides: Record<string, SiteStyleOverride> = {};
+  for (const [rawHost, raw] of Object.entries(value as Record<string, unknown>).slice(0, 200)) {
+    const host = normalizeHostname(rawHost);
+    if (!host || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const data = raw as Record<string, unknown>;
+    const override: SiteStyleOverride = {};
+    if (data.style === 'blur' || data.style === 'solid') override.style = data.style;
+    if (typeof data.blurStrength === 'number' && Number.isFinite(data.blurStrength))
+      override.blurStrength = Math.max(12, Math.min(64, data.blurStrength));
+    if (typeof data.confidence === 'number' && Number.isFinite(data.confidence))
+      override.confidence = Math.max(.5, Math.min(.95, data.confidence));
+    if (Object.keys(override).length) overrides[host] = override;
+  }
+  return overrides;
 }
 
 export function serializeSettings(settings: unknown): string {
@@ -79,8 +114,41 @@ export function parseSettingsExport(text: string): ProtectionSettings {
   return normalizeSettings(data);
 }
 
+function matchesSite(hostname: string, sites: string[]): boolean {
+  return sites.some(site => hostname === site || hostname.endsWith(`.${site}`));
+}
+
 export function isExcluded(hostname: string, settings: ProtectionSettings): boolean {
-  return settings.excludedSites.some(site => hostname === site || hostname.endsWith(`.${site}`));
+  return matchesSite(hostname, settings.excludedSites);
+}
+
+/** Whether this hostname is protected, taking the site mode into account. */
+export function isProtectedSite(hostname: string, settings: ProtectionSettings): boolean {
+  return settings.mode === 'listed'
+    ? matchesSite(hostname, settings.includedSites)
+    : !matchesSite(hostname, settings.excludedSites);
+}
+
+/** Settings that apply to this page: the most specific matching override replaces the global values. */
+export function resolveSettings(hostname: string, settings: ProtectionSettings): ProtectionSettings {
+  const site = Object.keys(settings.siteOverrides)
+    .filter(site => hostname === site || hostname.endsWith(`.${site}`))
+    .sort((a, b) => b.length - a.length)[0];
+  const override = site ? settings.siteOverrides[site] : undefined;
+  return override ? { ...settings, ...override } : settings;
+}
+
+function toggleHostname(list: string[], site: string): string[] {
+  return list.includes(site) ? list.filter(entry => entry !== site) : [...new Set([...list, site])].sort();
+}
+
+/** Add or remove one site from whichever list the current mode reads from. */
+export function toggleSite(settings: ProtectionSettings, hostname: string): ProtectionSettings {
+  const site = normalizeHostname(hostname);
+  if (!site) return settings;
+  return settings.mode === 'listed'
+    ? { ...settings, includedSites: toggleHostname(settings.includedSites, site) }
+    : { ...settings, excludedSites: toggleHostname(settings.excludedSites, site) };
 }
 
 /**
@@ -90,10 +158,21 @@ export function isExcluded(hostname: string, settings: ProtectionSettings): bool
 export function toggleExcludedSite(settings: ProtectionSettings, hostname: string): ProtectionSettings {
   const site = normalizeHostname(hostname);
   if (!site) return settings;
-  const excludedSites = settings.excludedSites.includes(site)
-    ? settings.excludedSites.filter(entry => entry !== site)
-    : [...new Set([...settings.excludedSites, site])].sort();
-  return { ...settings, excludedSites };
+  return { ...settings, excludedSites: toggleHostname(settings.excludedSites, site) };
+}
+
+/** Set, replace or clear the cover style for one site. `null` restores the global style. */
+export function setSiteStyle(settings: ProtectionSettings, hostname: string,
+  style: 'blur' | 'solid' | null): ProtectionSettings {
+  const host = normalizeHostname(hostname);
+  if (!host) return settings;
+  const siteOverrides = { ...settings.siteOverrides };
+  const override = { ...(siteOverrides[host] ?? {}) };
+  if (style) override.style = style;
+  else delete override.style;
+  if (Object.keys(override).length) siteOverrides[host] = override;
+  else delete siteOverrides[host];
+  return { ...settings, siteOverrides };
 }
 
 /**
