@@ -102,7 +102,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   expose the floor as a setting.
 - **Done when:** a 64 px thumbnail is covered while icon-size UI images still pass instantly.
 
-### [ ] GG-07 Shadow-root media
+### [x] GG-07 Shadow-root media
 - **Now:** `querySelectorAll` and the `MutationObserver` stop at shadow boundaries.
 - **Fix:** walk open shadow roots on mutation, at the same lazy on-screen gate.
 - **Done when:** an image inside an open shadow root is masked; closed roots stay documented as
@@ -122,7 +122,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   `.agents/memory/detection-thresholds.md`).
 - **Done when:** the eval harness shows no new false positives on the marble/goalkeeper sample set.
 
-### [ ] GG-10 Unreadable images look broken
+### [x] GG-10 Unreadable images look broken
 - **Now:** fetch failure, oversized media and blocked hosts leave `data-gg-blocked` dark cover with
   only a per-image "Error" badge.
 - **Fix:** name the reason on the page (or in the popup) and offer "show anyway" per image.

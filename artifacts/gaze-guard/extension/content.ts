@@ -3,6 +3,7 @@ import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } fro
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
 import type { PageCounts } from '../src/shared/counters';
+import { explainError } from '../src/shared/reasons';
 import type { ImageReply, NormalizedRegion } from './messages';
 
 // Structural view of the extension APIs this script uses, so the module never depends on the ambient chrome
@@ -76,6 +77,30 @@ function clearMasks(element: HTMLElement) {
     container.remove();
     masks.delete(element);
   }
+}
+
+const reveals = new WeakMap<HTMLElement, HTMLButtonElement>();
+
+/** Unreadable media names its reason and offers a per-image way to show it anyway. */
+function markBlocked(element: HTMLElement, reason: string) {
+  element.setAttribute('data-gg-blocked', '');
+  if (reveals.has(element)) return;
+  const host = element.parentElement;
+  if (!host) return;
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const button = document.createElement('button');
+  button.setAttribute('data-gg-reveal', '');
+  button.type = 'button';
+  button.textContent = `Show anyway — ${reason}`;
+  button.addEventListener('click', () => {
+    element.removeAttribute('data-gg-blocked');
+    element.setAttribute('data-gg-revealed', '');
+    button.remove();
+    reveals.delete(element);
+    clearFlag(element);
+  });
+  host.append(button);
+  reveals.set(element, button);
 }
 
 const FULL: NormalizedRegion[] = [{ x: 0, y: 0, width: 1, height: 1 }];
@@ -191,6 +216,8 @@ function restore(element: HTMLElement) {
     }
   }
   for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  reveals.get(element)?.remove();
+  reveals.delete(element);
   clearMasks(element);
   clearFlag(element);
   states.delete(element);
@@ -235,6 +262,8 @@ function isOnScreen(rect: DOMRect): boolean {
 
 function enqueue(element: HTMLElement) {
   if (!active || !element.isConnected || element === style) return;
+  // Revealed by hand: leave it alone until the page reloads.
+  if (element.hasAttribute('data-gg-revealed')) return;
   if (element instanceof HTMLImageElement) {
     // Always observe images so late-layout or lazy-loaded thumbnails (e.g. YouTube) are never missed.
     observer.observe(element);
@@ -343,7 +372,7 @@ function pump() {
           element.setAttribute('data-gg-flagged-blur', '');
         }
       } else if (!reply.ok && settings.blockOnError) {
-        if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
+        if (source.kind === 'img') markBlocked(element, explainError(reply.error));
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
         if (source.kind === 'video') element.style.setProperty('filter', 'brightness(0)', 'important');
       }
