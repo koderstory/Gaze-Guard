@@ -11,3 +11,6 @@ Keep BlazeFace face score ≥ 0.6 and the female confidence default at 0.65. Nev
 
 ## Gender model choice
 Use Human's bundled `faceres` (description) model for gender, not the 64px grayscale `gender.json`. On 8 user-reported YouTube samples, faceres got all 8 right; the old model labeled 3 male thumbnails female. **Why:** user repeatedly reported males blurred as female. **How to apply:** female if faceres margin ≥ 0.15; re-run tools/eval-fast.mjs before retuning.
+
+## Recall knobs are evaluable, not enabled
+`tools/eval-fast.mjs` now takes `ROTATION=1`, `MAX_FACES=<n>` and `MIN_SCORE=<n>` and prints the settings it used, so a recall change can be measured before it ships. **Why:** GG-09 asks for profile/occluded faces, but `.agents/memory` (above) forbids moving thresholds without the reported false-positive/false-negative samples, and those files are not in the repo — only `public/images/illustrative-subject.jpg` is. **How to apply:** with rotation off and on, that one sample is identical (`faceres female:0.92`, `boxScore 0.94`, `female tight 0.87`) at 2.7 s and 2.1 s, which proves nothing about marbles or goalkeeper shorts. Leave `rotation: false` and `maxDetected: 12` in `fast-detector.ts`; run the harness on the user's samples before changing either.
