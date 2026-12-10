@@ -1,7 +1,7 @@
 import jpeg from 'jpeg-js';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { fastModelConfig } from '../extension/fast-detector.ts';
+import { fastModelConfig } from '../src/shared/model-config.ts';
 
 // Human's browser bundle stubs Node's util module. Select TFJS's standard
 // browser fetch/encoding platform, while passing real tensors (no fake canvas).
@@ -25,9 +25,11 @@ const input = tf.tidy(() => tf.image.resizeBilinear(tf.cast(tf.slice(
 const detection = await human.detect(input);
 assert.ok(!detection.error, String(detection.error));
 assert.ok(detection.face.length > 0, 'A face must be found in the non-explicit illustration fixture');
-assert.ok(detection.body.length > 0, 'A body must be found in the non-explicit illustration fixture');
+// The extension enables the body model only for its second stage, so the smoke test does the same.
+const posed = await human.detect(input, { body: { enabled: true } });
+assert.ok(posed.body.length > 0, 'A body must be found when the second stage asks for one');
 const face = detection.face[0];
 assert.ok(face.gender === 'female' || face.gender === 'male', 'faceres must classify the fixture face');
 assert.ok(Number.isFinite(face.genderScore), 'faceres must return a margin');
-console.log(JSON.stringify({localizationModels:stats.numLoadedModels,faces:detection.face.length,bodies:detection.body.length,
+console.log(JSON.stringify({localizationModels:stats.numLoadedModels,faces:detection.face.length,bodies:posed.body.length,
   gender:face.gender,margin:+(face.genderScore||0).toFixed(3),passed:true}));

@@ -1,7 +1,8 @@
 /// <reference types="chrome" />
 import Human from '@vladmandic/human';
-import type { BodyResult, Config } from '@vladmandic/human';
+import type { BodyResult } from '@vladmandic/human';
 import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/shared/geometry';
+import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
 
@@ -42,48 +43,6 @@ function suppressWebGpuProbe() {
       Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
     }
   } catch { /* ignore if non-configurable */ }
-}
-
-export function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 'webgl' | 'cpu'): Partial<Config> {
-  return {
-    backend,
-    modelBasePath: modelBase,
-    wasmPath: wasmBase,
-    wasmPlatformFetch: false,
-    cacheModels: false,
-    cacheSensitivity: 0,
-    debug: false,
-    async: false,
-    warmup: 'none',
-    filter: { enabled: false, return: false },
-    face: {
-      enabled: true,
-      detector: {
-        modelPath: 'blazeface.json',
-        maxDetected: 12,
-        minConfidence: 0.6,
-        minSize: 16,
-        rotation: false,
-        return: false,
-        skipFrames: 0,
-        skipTime: 0,
-      },
-      mesh: { enabled: false },
-      iris: { enabled: false },
-      attention: { enabled: false },
-      // faceres (MIT, bundled with Human) gives far better in-the-wild gender estimates than the old 64px grayscale model.
-      description: { enabled: true, modelPath: 'faceres.json', minConfidence: 0, skipFrames: 0, skipTime: 0 },
-      emotion: { enabled: false },
-      antispoof: { enabled: false },
-      liveness: { enabled: false },
-      gear: { enabled: false },
-    },
-    body: { enabled: false },
-    hand: { enabled: false },
-    object: { enabled: false },
-    gesture: { enabled: false },
-    segmentation: { enabled: false },
-  };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
