@@ -1,6 +1,8 @@
+/// <reference types="chrome" />
 import Human from '@vladmandic/human';
-import type { Config } from '@vladmandic/human';
-import { clampRegion, protectionRegions, type Region } from '../src/shared/geometry';
+import type { BodyResult } from '@vladmandic/human';
+import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/shared/geometry';
+import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
 
@@ -23,6 +25,11 @@ const MIN_FACE_SCORE = 0.6;
 const FEMALE_MIN_MARGIN = 0.15;
 const MALE_MIN_MARGIN = 0.02;
 let instance: Human | undefined;
+
+/** Backend the live detector settled on, or undefined when models have not loaded. */
+export function fastBackend(): string | undefined {
+  return instance?.tf.getBackend() ?? undefined;
+}
 let loading: Promise<void> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 // Reused across scans: one canvas instead of one allocation per image.
@@ -36,48 +43,6 @@ function suppressWebGpuProbe() {
       Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
     }
   } catch { /* ignore if non-configurable */ }
-}
-
-function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 'webgl' | 'cpu'): Partial<Config> {
-  return {
-    backend,
-    modelBasePath: modelBase,
-    wasmPath: wasmBase,
-    wasmPlatformFetch: false,
-    cacheModels: false,
-    cacheSensitivity: 0,
-    debug: false,
-    async: false,
-    warmup: 'none',
-    filter: { enabled: false, return: false },
-    face: {
-      enabled: true,
-      detector: {
-        modelPath: 'blazeface.json',
-        maxDetected: 12,
-        minConfidence: 0.6,
-        minSize: 16,
-        rotation: false,
-        return: false,
-        skipFrames: 0,
-        skipTime: 0,
-      },
-      mesh: { enabled: false },
-      iris: { enabled: false },
-      attention: { enabled: false },
-      // faceres (MIT, bundled with Human) gives far better in-the-wild gender estimates than the old 64px grayscale model.
-      description: { enabled: true, modelPath: 'faceres.json', minConfidence: 0, skipFrames: 0, skipTime: 0 },
-      emotion: { enabled: false },
-      antispoof: { enabled: false },
-      liveness: { enabled: false },
-      gear: { enabled: false },
-    },
-    body: { enabled: false },
-    hand: { enabled: false },
-    object: { enabled: false },
-    gesture: { enabled: false },
-    segmentation: { enabled: false },
-  };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -174,17 +139,42 @@ async function runDetect(
     ctx.drawImage(bitmap, 0, 0, width, height);
 
     const backend = instance.tf.getBackend() || 'unknown';
-    const detected = await instance.detect(canvas);
+    const upright = await instance.detect(canvas);
+    // Profile and strongly rotated faces are missed by the upright pass. Retry once rotated, but only when the
+    // upright pass found nothing at all, so ordinary images keep their latency and a clean image stays cheap.
+    // tools/eval-fast.mjs mirrors this (TWOPASS=1); marbles and goalkeeper samples stay at zero faces either way.
+    const detected = upright.face.length ? upright : await instance.detect(canvas, { face: { detector: { rotation: true } } });
     if (detected.error) throw new Error(String(detected.error));
 
-    if (!detected.face.length) {
+    if (!detected.face.length && performance.now() - start < SECOND_STAGE_BUDGET_MS) {
+      // Second stage: no face means a back view, an occluded head or a torso-only crop. MoveNet finds the body,
+      // the pose head area is cropped and classified at full crop resolution, so no threshold is lowered.
+      // Skipped when the first pass was already slow: the content script gives up at 10 s and a cover that
+      // arrives after that is worse than none.
+      const posed = await instance.detect(canvas, { face: { enabled: false }, body: { enabled: true } });
+      if (posed.error) throw new Error(String(posed.error));
+      const posedResult = await classifyPosedHeads(posed.body ?? [], canvas, width, height, femaleMargin);
+      if (!posedResult.validFaces) {
+        return {
+          classification: 'no_human',
+          keepBlurred: false,
+          faces: 0,
+          femaleCount: 0,
+          maleCount: 0,
+          regions: [],
+          backend,
+          elapsedMs: Math.max(1, Math.round(performance.now() - start)),
+        };
+      }
+      const posedClassification = classifyCounts(posedResult.femaleCount, posedResult.maleCount, posedResult.validFaces);
       return {
-        classification: 'no_human',
-        keepBlurred: false,
-        faces: 0,
-        femaleCount: 0,
-        maleCount: 0,
-        regions: [],
+        classification: posedClassification,
+        keepBlurred: posedResult.femaleCount > 0,
+        faces: posedResult.validFaces,
+        femaleCount: posedResult.femaleCount,
+        maleCount: posedResult.maleCount,
+        regions: bodyRegions(posedResult.heads, femaleMargin, width, height),
+        score: Math.round(bestScore(posedClassification, posedResult.bestFemale, posedResult.bestMale) * 100),
         backend,
         elapsedMs: Math.max(1, Math.round(performance.now() - start)),
       };
@@ -216,18 +206,8 @@ async function runDetect(
       }
     }
 
-    const classification: ImageClassification = femaleCount > 0
-      ? 'female_inside'
-      : maleCount > 0
-        ? 'male_inside'
-        : validFaces > 0
-          ? 'uncertain'
-          : 'no_human';
-    const rawScore = classification === 'female_inside'
-      ? bestFemale
-      : classification === 'male_inside'
-        ? bestMale
-        : Math.max(bestFemale, bestMale);
+    const classification = classifyCounts(femaleCount, maleCount, validFaces);
+    const rawScore = bestScore(classification, bestFemale, bestMale);
 
     return {
       classification,
@@ -243,6 +223,68 @@ async function runDetect(
   } finally {
     bitmap.close();
   }
+}
+
+function classifyCounts(femaleCount: number, maleCount: number, validFaces: number): ImageClassification {
+  if (femaleCount > 0) return 'female_inside';
+  if (maleCount > 0) return 'male_inside';
+  return validFaces > 0 ? 'uncertain' : 'no_human';
+}
+
+function bestScore(classification: ImageClassification, bestFemale: number, bestMale: number): number {
+  if (classification === 'female_inside') return bestFemale;
+  if (classification === 'male_inside') return bestMale;
+  return Math.max(bestFemale, bestMale);
+}
+
+// Leave room for one more pass inside the content script's 10 s budget.
+const SECOND_STAGE_BUDGET_MS = 4_000;
+const MAX_POSE_BODIES = 3;
+const HEAD_CROP = 160;
+let headCanvas: HTMLCanvasElement | undefined;
+
+/** Crop a pose head area and classify that crop, which is where the extra resolution comes from. */
+async function classifyPosedHeads(
+  bodies: BodyResult[],
+  source: HTMLCanvasElement,
+  width: number,
+  height: number,
+  femaleMargin: number,
+) {
+  const heads: Array<{ head: Region; margin: number }> = [];
+  let femaleCount = 0, maleCount = 0, bestFemale = 0, bestMale = 0, validFaces = 0, seen = 0;
+  for (const body of bodies) {
+    if (seen >= MAX_POSE_BODIES) break;
+    const points: PosePoint[] = (body.keypoints ?? []).map(keypoint => ({
+      part: keypoint.part, x: keypoint.position[0], y: keypoint.position[1], score: keypoint.score,
+    }));
+    const head = poseHeadBox(points, width, height);
+    // Headless or cropped at the neck: no appearance estimate, so the approved scope leaves it visible.
+    if (!head) continue;
+    seen++;
+    headCanvas ??= document.createElement('canvas');
+    headCanvas.width = HEAD_CROP;
+    headCanvas.height = HEAD_CROP;
+    const ctx = headCanvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+    ctx.drawImage(source, head.x, head.y, head.width, head.height, 0, 0, HEAD_CROP, HEAD_CROP);
+    const result = await instance!.detect(headCanvas);
+    for (const face of result.face ?? []) {
+      const [, , w, h] = face.box;
+      if ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16) continue;
+      validFaces++;
+      const margin = Number(face.genderScore) || 0;
+      const probability = 0.5 + margin / 2;
+      if (face.gender === 'female') {
+        bestFemale = Math.max(bestFemale, probability);
+        if (margin >= femaleMargin) { femaleCount++; heads.push({ head, margin }); break; }
+      } else if (face.gender === 'male') {
+        bestMale = Math.max(bestMale, probability);
+        if (margin >= MALE_MIN_MARGIN) maleCount++;
+      }
+    }
+  }
+  return { heads, femaleCount, maleCount, bestFemale, bestMale, validFaces };
 }
 
 /**

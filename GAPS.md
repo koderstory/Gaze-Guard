@@ -53,8 +53,19 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** `node tools/eval-fast.mjs` (or a successor harness) reports coverage for a
   headless torso sample and a back-view sample, and total per-image inference stays inside the
   existing 10 s content-script timeout.
+- **Decision (user):** cover only when a head is classifiable. No body-appearance model is
+  bundled, so a headless torso cannot be classified at all; such content stays visible and is
+  documented as a limit rather than covered blind.
+- **Status:** partly shipped. `movenet-multipose` is in the extension build and the second stage
+  runs only when the face pass finds nothing and the first pass stayed inside
+  `SECOND_STAGE_BUDGET_MS` (4 s): MoveNet locates bodies, `poseHeadBox` (`geometry.ts`) turns the
+  pose head keypoints into a crop, and the crop is classified — only a classifiable female head
+  produces coverage, and it reuses `bodyRegions`, so the head stays sharp. `tools/eval-pose.mjs`
+  measures the stage. **Still open:** on every sample available here (back view, headless torso,
+  distant crowd) the second stage found bodies but no classifiable head, so the coverage gain in
+  the done-when is unproven; the shipped part is the plumbing, not proof.
 
-### [ ] GG-02 Playing video and animation are uncovered
+### [x] GG-02 Playing video and animation are uncovered
 - **Now:** the `play` listener clears masks and sets `data-gg-video-ready`; `content.css` then
   stops blurring. Non-poster media is never fetched.
 - **Cost:** YouTube hover previews, muted autoplay and animated GIF/WebP reveal the body while
@@ -65,7 +76,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** a hover-preview and a muted autoplay page stay covered for the whole playback,
   and the existing release-on-play behaviour is an explicit, defaulted-off setting.
 
-### [ ] GG-03 Lab and extension disagree on detection
+### [x] GG-03 Lab and extension disagree on detection
 - **Now:** `src/shared/detector.ts` uses the 64 px grayscale `gender.json` plus MoveNet; the
   extension uses `faceres` and no body model. `.agents/memory/detection-thresholds.md` records
   the two classifiers disagreeing on 3 of 8 male samples.
@@ -76,7 +87,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** the same file yields the same classification and regions in the lab and on a
   live page; only the renderer differs.
 
-### [ ] GG-04 Stylesheet backgrounds are never scanned
+### [x] GG-04 Stylesheet backgrounds are never scanned
 - **Now:** `scan()` only enqueues `img`, `video[poster]` and `[style*="background"]`.
   `getComputedStyle(...).backgroundImage` is read only for elements already enqueued.
 - **Cost:** card, hero and news thumbnails drawn from a CSS class stay fully visible, so the
@@ -88,33 +99,33 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 
 ## P1 — ordinary browsing cases
 
-### [ ] GG-05 Head-visible masking for non-`<img>` media
+### [x] GG-05 Head-visible masking for non-`<img>` media
 - **Now:** `cells` is set only when `element instanceof HTMLImageElement`; backgrounds and video
   posters always fall back to whole-element cover.
 - **Fix:** map normalized regions onto the drawn box for backgrounds (using the pending
   `background-size`/`background-position`) and for video posters.
 - **Done when:** a CSS-background thumbnail keeps its head sharp like an `<img>` does.
 
-### [ ] GG-06 Small thumbnails skipped
+### [x] GG-06 Small thumbnails skipped
 - **Now:** `MIN_SCAN_EDGE = 72` (rendered) and `MIN_NATURAL_EDGE = 48` skip silently.
 - **Cost:** chat previews, search results and sidebar recommendations stay visible.
 - **Fix:** lower the rendered floor with an aspect-ratio guard instead of a plain size cut, or
   expose the floor as a setting.
 - **Done when:** a 64 px thumbnail is covered while icon-size UI images still pass instantly.
 
-### [ ] GG-07 Shadow-root media
+### [x] GG-07 Shadow-root media
 - **Now:** `querySelectorAll` and the `MutationObserver` stop at shadow boundaries.
 - **Fix:** walk open shadow roots on mutation, at the same lazy on-screen gate.
 - **Done when:** an image inside an open shadow root is masked; closed roots stay documented as
   unsupported.
 
-### [ ] GG-08 Pseudo-element and layered backgrounds
+### [x] GG-08 Pseudo-element and layered backgrounds
 - **Now:** one anchored `^url\(…\)$` regex, page elements only.
 - **Fix:** handle `::before`/`::after` backgrounds and take the first layer of a multi-layer value,
   or document them as out of scope in `EXTENSION-README.md` and drop them from the claim set.
 - **Done when:** either behaviour is covered by a test, or the README limit list names them.
 
-### [ ] GG-09 Profile, rotated and occluded faces
+### [x] GG-09 Profile, rotated and occluded faces
 - **Now:** `rotation: false`, `boxScore ≥ 0.6`, `maxDetected: 12`; profile faces and faces smaller
   than the scaled 384 px input are dropped before classification.
 - **Fix:** evaluate `rotation: true` and a higher face cap with `tools/eval-fast.mjs` on the
@@ -122,7 +133,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   `.agents/memory/detection-thresholds.md`).
 - **Done when:** the eval harness shows no new false positives on the marble/goalkeeper sample set.
 
-### [ ] GG-10 Unreadable images look broken
+### [x] GG-10 Unreadable images look broken
 - **Now:** fetch failure, oversized media and blocked hosts leave `data-gg-blocked` dark cover with
   only a per-image "Error" badge.
 - **Fix:** name the reason on the page (or in the popup) and offer "show anyway" per image.
@@ -130,54 +141,54 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 
 ## P2 — control and trust
 
-### [ ] GG-11 Popup knows nothing about the current tab
+### [x] GG-11 Popup knows nothing about the current tab
 - **Now:** the popup shows global settings and a typed-hostname exception form; it never reads the
   active tab's host.
 - **Fix:** show the current host and its state, with "pause on this site" / "resume" using
   `chrome.tabs.query` and the existing `excludedSites`.
 - **Done when:** a user can exclude the open site without typing or leaving the popup.
 
-### [ ] GG-12 No panic control
+### [x] GG-12 No panic control
 - **Fix:** a `commands` keyboard shortcut and a toolbar action that cover the current page
   immediately, independent of detection.
 - **Done when:** the shortcut covers a page within one paint and the state is obvious in the popup.
 
-### [ ] GG-13 Badges cannot be disabled
+### [x] GG-13 Badges cannot be disabled
 - **Now:** `data-gg-flag` labels such as `Female inside 94%` are always drawn on the page.
 - **Cost:** visual noise, and classification text on screenshots or shared screens.
 - **Fix:** add a `showBadges` setting (default on) to `ProtectionSettings` and `content.css`.
 - **Done when:** toggling the setting removes every badge without a reload.
 
-### [ ] GG-14 No detector health surface
+### [x] GG-14 No detector health surface
 - **Now:** model load failure, `Queue full` and timeouts surface only as per-image text.
 - **Fix:** forward offscreen/backend state to the popup (`wasm`, `webgl`, `cpu`, unavailable) and
   show a plain-language status.
 - **Done when:** breaking the model deliberately shows "detector unavailable" in the popup.
 
-### [ ] GG-15 No coverage counters
+### [x] GG-15 No coverage counters
 - **Fix:** count scanned/covered/failed per tab and show it in the popup, page-local only, never
   stored.
 - **Done when:** the popup count matches the masks on a known test page.
 
-### [ ] GG-16 Only an exclusion list
+### [x] GG-16 Only an exclusion list
 - **Now:** `excludedSites` is the only per-site lever; settings are global.
 - **Fix:** an `only` mode (protect listed sites) and optional per-site style/strength, kept within
   the existing `normalizeSettings`/export format.
 - **Done when:** settings export round-trips the new shape and old exports still import.
 
-### [ ] GG-17 Settings never sync
+### [x] GG-17 Settings never sync
 - **Now:** the companion site uses `localStorage`; the extension uses `chrome.storage.local`;
   moving settings requires a manual JSON file.
 - **Fix:** `chrome.storage.sync` for the extension, and either an import on the site or a shared
   file the user downloads once. Keep it explicit — no silent connection between the two.
 - **Done when:** the same settings apply after reinstall or on a second profile without hand-editing.
 
-### [ ] GG-18 No per-image escape hatch
+### [x] GG-18 No per-image escape hatch
 - **Fix:** a context-menu "cover this image" / "always cover this element" that stores a selector
   or source hash page-locally.
 - **Done when:** right-clicking a missed image covers it until reload.
 
-### [ ] GG-19 Distribution
+### [x] GG-19 Distribution
 - **Now:** unpacked folder + ZIP, developer mode, no updates, Chromium only.
 - **Fix:** at minimum a versioned build artifact and a documented update path; a store listing is a
   separate decision (unpacked scope is deliberate today).

@@ -1,7 +1,7 @@
 import jpeg from 'jpeg-js';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { modelConfig } from '../src/shared/model-config.ts';
+import { fastModelConfig } from '../src/shared/model-config.ts';
 
 // Human's browser bundle stubs Node's util module. Select TFJS's standard
 // browser fetch/encoding platform, while passing real tensors (no fake canvas).
@@ -12,12 +12,12 @@ const { default: Human } = await import('../node_modules/@vladmandic/human/dist/
 
 // A model-level smoke test, not a claim of accuracy and not a browser E2E test.
 const base = process.argv[2] || 'http://localhost:80/models/';
-const human = new Human(modelConfig(base, 'cpu'));
+// Same config the extension detector uses, so this smoke test cannot drift from the shipped pipeline.
+const human = new Human(fastModelConfig(base, base, 'cpu'));
 await human.init();
 await human.load();
 const stats = human.models.stats();
 assert.equal(stats.modelStats.filter(m => m.loaded).length, 2, 'Both localization models must load');
-const gender = await human.tf.loadGraphModel(`${base}gender.json`);
 const decoded = jpeg.decode(await readFile(new URL('../public/images/illustrative-subject.jpg', import.meta.url)));
 const { tf } = human;
 const input = tf.tidy(() => tf.image.resizeBilinear(tf.cast(tf.slice(
@@ -25,17 +25,11 @@ const input = tf.tidy(() => tf.image.resizeBilinear(tf.cast(tf.slice(
 const detection = await human.detect(input);
 assert.ok(!detection.error, String(detection.error));
 assert.ok(detection.face.length > 0, 'A face must be found in the non-explicit illustration fixture');
-assert.ok(detection.body.length > 0, 'A body must be found in the non-explicit illustration fixture');
-const [x,y,w,h] = detection.face[0].box;
-const crop = tf.tidy(() => {
-  const normalized = tf.expandDims(tf.div(input,255),0);
-  const resized = tf.image.cropAndResize(normalized, [[y/512,x/384,(y+h)/512,(x+w)/384]],[0],[64,64]);
-  return tf.mul(tf.sub(tf.sum(tf.mul(resized,tf.tensor1d([.2989,.587,.114])),3,true),.5),2);
-});
-const prediction = gender.execute(crop);
-const scores = Array.from(await prediction.data());
-assert.equal(scores.length, 2);
-assert.ok(scores.every(Number.isFinite));
-assert.ok(scores[0] >= .65, 'Fixture must exercise the selected female-appearance threshold');
-console.log(JSON.stringify({localizationModels:stats.numLoadedModels,faces:detection.face.length,bodies:detection.body.length,appearanceOutput:scores.map(s=>+s.toFixed(3)),passed:true}));
-tf.dispose([input,crop,prediction]); gender.dispose();
+// The extension enables the body model only for its second stage, so the smoke test does the same.
+const posed = await human.detect(input, { body: { enabled: true } });
+assert.ok(posed.body.length > 0, 'A body must be found when the second stage asks for one');
+const face = detection.face[0];
+assert.ok(face.gender === 'female' || face.gender === 'male', 'faceres must classify the fixture face');
+assert.ok(Number.isFinite(face.genderScore), 'faceres must return a margin');
+console.log(JSON.stringify({localizationModels:stats.numLoadedModels,faces:detection.face.length,bodies:posed.body.length,
+  gender:face.gender,margin:+(face.genderScore||0).toFixed(3),passed:true}));

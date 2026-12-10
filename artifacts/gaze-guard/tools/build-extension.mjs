@@ -105,6 +105,11 @@ entries['checksums.json'] = strToU8(JSON.stringify(hashes, null, 2));
 const zip = zipSync(entries, { level: 6 });
 const downloads = path.join(root, 'public/downloads');
 await mkdir(downloads, { recursive: true });
+// The versioned name is the build of record; the stable name is what the companion site links to.
+const { version } = JSON.parse(await readFile(path.join(root, 'extension/manifest.json'), 'utf8'));
+await writeFile(path.join(downloads, `gaze-guard-${version}.zip`), zip);
 await writeFile(path.join(downloads, 'gaze-guard-extension.zip'), zip);
 await cp(models, path.join(root, 'public/models'), { recursive: true });
-console.log(`Built Gaze Guard extension: ${(zip.byteLength / 1048576).toFixed(1)} MB, ${Object.keys(entries).length} packaged files.`);
+console.log(`Built Gaze Guard ${version}: ${(zip.byteLength / 1048576).toFixed(1)} MB, ${Object.keys(entries).length} packaged files.`);
+console.log(`Zip sha256: ${createHash('sha256').update(zip).digest('hex')}`);
+console.log(`Wrote public/downloads/gaze-guard-${version}.zip and gaze-guard-extension.zip`);

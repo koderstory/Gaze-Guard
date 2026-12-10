@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, normalizeSettings, serializeSettings, type ProtectionSettings } from '../shared/settings';
-import type { AnalysisResult } from '../shared/detector';
+import { detectImage, type AnalysisResult } from '../shared/detector';
 export { DEFAULT_SETTINGS };
 export type { ProtectionSettings, AnalysisResult };
 const KEY = 'gaze-guard-settings-v1';
@@ -19,8 +19,7 @@ export function downloadSettings(settings: ProtectionSettings): void {
 }
 export async function analyzeImage(source: HTMLImageElement | HTMLCanvasElement, settings: ProtectionSettings,
   onProgress?: (message: string) => void): Promise<AnalysisResult> {
-  const detector = await import('../shared/detector');
-  return detector.detectImage(source, normalizeSettings(settings), `${import.meta.env.BASE_URL}models/`, onProgress);
+  return detectImage(source, normalizeSettings(settings), `${import.meta.env.BASE_URL}models/`, onProgress);
 }
-// The renderer is kept separate from model initialization; importing it does not start inference.
+// The renderer is lab-only; importing this module does not start inference or load a model.
 export { renderProtectedImage } from '../shared/detector';

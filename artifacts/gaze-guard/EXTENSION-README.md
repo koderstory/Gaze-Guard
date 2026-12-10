@@ -11,6 +11,27 @@
 
 The companion website is a local detector demonstration and settings editor. It cannot protect other websites. Only the installed extension does that. This is an unpacked development release, not a Chrome Web Store listing. Chrome may show developer-extension warnings.
 
+## Updating an existing build
+Every build is versioned from `extension/manifest.json`, so the download folder holds both a
+version-specific file and the stable name the companion website links to:
+
+- `public/downloads/gaze-guard-<version>.zip` — the build of record for that manifest version.
+- `public/downloads/gaze-guard-extension.zip` — the same bytes, kept for the website's install link.
+
+The build prints the version, the file count and the ZIP's SHA-256. `checksums.json` inside the ZIP lists a
+SHA-256 per packaged file, so a copy can be verified after it is moved.
+
+To update an install:
+1. Rebuild with `pnpm --filter @workspace/gaze-guard run extension:build`, or download the newer ZIP.
+2. Unzip it over the folder you loaded, replacing the old files.
+3. Open `chrome://extensions` and press **Reload** on Gaze Guard.
+4. Confirm the version shown there matches `extension/manifest.json`.
+5. Reload open tabs.
+
+Settings survive the update because they live in Chrome's synced extension storage, not in the unpacked
+folder. Every build also carries `README.md`, `PRIVACY.md` and the model licences, so an updated folder can be
+audited against the source it came from.
+
 ## What this version does
 - Finds images, still video posters and many single CSS background images.
 - Covers pending images by default, then runs bundled BlazeFace, MoveNet MultiPose and Oarriaga appearance models locally.
@@ -19,13 +40,13 @@ The companion website is a local detector demonstration and settings editor. It 
 - Retains the union of all body masks so one head opening cannot erase another person's mask.
 - If a selected face has no matching body position, protects a wide region below it. This can cover background or other people.
 - Leaves unclassified/uncertain people visible, as the chosen female-appearance-only behavior requires.
-- Offers strong blur, solid cover, confidence, pending cover, error blocking, and per-site exceptions. Subdomains inherit exceptions.
+- Offers strong blur, solid cover, confidence, pending cover, error blocking, per-site exceptions and an optional keep-playing-video-covered mode. Subdomains inherit exceptions.
 - Updates open pages when extension settings change. Extension and companion settings are independent until explicitly imported.
 
 ## Important limits
 This is an assistive filter, not guaranteed prevention. No accuracy, recall or latency claims have been established. Headless, occluded, tiny, side-view and illustrated people can be missed. Recognition is biased by training data. Up to 6 bodies and 20 faces are analyzed per image. The box association is a heuristic; crowded/overlapping people can be mismatched. These are not silhouette segmentation masks.
 
-Playing videos, GIFs and other animations, DRM, canvas/WebGL images, SVG images, shadow-root content and browser-internal pages are not supported. CSS backgrounds are best effort; complex multiple backgrounds and pseudo-elements are not supported. Embedded frames require Chrome site access permission. Site scripts or CSS may override protection. Pages with media already visible before installation/reload may flash. Changing sources, lazy loading, and responsive pictures are re-analyzed, but there is no universal zero-flash guarantee.
+Playing videos, GIFs and other animations are covered only when **Keep playing videos and animations covered** is on (default off), DRM, canvas/WebGL images, SVG images, closed shadow roots and browser-internal pages are not supported. CSS backgrounds are best effort: the topmost image layer of a multiple background is used, and `::before`/`::after` backgrounds are not scanned. Embedded frames require Chrome site access permission. Site scripts or CSS may override protection. Pages with media already visible before installation/reload may flash. Changing sources, lazy loading, and responsive pictures are re-analyzed, but there is no universal zero-flash guarantee.
 
 Images which cannot be read (including hotlink/cookie protected sources, redirects, local network URLs, unsupported formats or oversized media) stay covered by default. You can disable that in settings, but those images will be visible. Disabled protection and website exceptions leave media visible. Disabling the extension or removing it also reveals originals.
 

@@ -11,3 +11,19 @@ Keep BlazeFace face score ≥ 0.6 and the female confidence default at 0.65. Nev
 
 ## Gender model choice
 Use Human's bundled `faceres` (description) model for gender, not the 64px grayscale `gender.json`. On 8 user-reported YouTube samples, faceres got all 8 right; the old model labeled 3 male thumbnails female. **Why:** user repeatedly reported males blurred as female. **How to apply:** female if faceres margin ≥ 0.15; re-run tools/eval-fast.mjs before retuning.
+
+## Recall knobs: evaluate with the harness, then gate the retry
+`tools/eval-fast.mjs` takes `ROTATION=1`, `MAX_FACES=<n>`, `MIN_SCORE=<n>`, `MAX_DIM=<n>` and `TWOPASS=1` and prints the settings it used. **Why:** GG-09 needs a second chance for profile/rotated faces without reopening the marble false positives that the thresholds above exist to prevent. **How to apply:** `fast-detector.ts` runs the upright pass first and only when it finds no face at all retries once with `face.detector.rotation`, so ordinary images keep their latency and the score floor (`MIN_FACE_SCORE` 0.6) and `maxDetected` 12 stay untouched. Measured on five public Commons samples (marble race, two goalkeeper shots, a profile athlete, a 1940s portrait) with `TWOPASS=1`: marbles still 0 faces, goalkeeper and portrait detection identical, no classification change, zero-face images pay roughly 1.4x on that one image. Re-run before enabling an unconditional rotation pass or a higher `maxDetected`.
+
+## Why the second stage runs only when the first found nothing
+
+**Why:** profile faces, back views and distant heads are missed by the upright BlazeFace pass. Running
+MoveNet plus a head-crop pass on every image costs seconds, so it is gated: only when the upright and
+rotated passes return zero faces, and only while the elapsed time is under `SECOND_STAGE_BUDGET_MS`
+(4 s), because the content script abandons a detection after 10 s and a late cover is worse than none.
+
+**How to apply:** `node --import tsx tools/eval-pose.mjs <modelBase> label=file.jpg` mirrors the stage
+(bodies → pose head box → crop → classify) and prints `faces/bodies/heads/female/male` plus per-stage
+timings. Measured on the CPU backend it is 5–11 s per image, so on a slow device the budget skips it by
+design. Never lower `MIN_FACE_SCORE` to compensate: measure first, and record the sample that motivated
+the change.
