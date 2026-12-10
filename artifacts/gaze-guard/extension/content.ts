@@ -1,4 +1,5 @@
 /// <reference types="chrome" />
+import { BACKGROUND_PROBE_SELECTOR, MAX_BACKGROUND_PROBES, shouldDiscoverBackground } from '../src/shared/backgrounds';
 import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
@@ -428,12 +429,30 @@ async function analyze(source: string, natural?: { width: number; height: number
   return request;
 }
 
+/**
+ * Class-painted thumbnails are invisible to attribute selectors, so probe a bounded, on-screen sample of
+ * ordinary elements. Style reads are the cost, hence the cap and the on-screen gate.
+ */
+function discoverBackgrounds(root: ParentNode) {
+  let probes = 0;
+  for (const element of root.querySelectorAll<HTMLElement>(BACKGROUND_PROBE_SELECTOR)) {
+    if (probes >= MAX_BACKGROUND_PROBES) return;
+    if (element.hasAttribute('data-gg-ready') || states.has(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (!isOnScreen(rect)) continue;
+    probes++;
+    if (!shouldDiscoverBackground(rect, getComputedStyle(element).backgroundImage, element.childElementCount)) continue;
+    enqueue(element);
+  }
+}
+
 function scan(root: ParentNode) {
   if (!active) return;
   if (root instanceof HTMLElement) enqueue(root);
   for (const el of root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"]')) {
     if (el instanceof HTMLImageElement || el instanceof HTMLVideoElement || el.childElementCount < 4) enqueue(el);
   }
+  discoverBackgrounds(root);
   scanShadows(root);
 }
 const mutations = new MutationObserver(records => {

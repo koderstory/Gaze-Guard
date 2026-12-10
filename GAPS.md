@@ -76,7 +76,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** the same file yields the same classification and regions in the lab and on a
   live page; only the renderer differs.
 
-### [ ] GG-04 Stylesheet backgrounds are never scanned
+### [x] GG-04 Stylesheet backgrounds are never scanned
 - **Now:** `scan()` only enqueues `img`, `video[poster]` and `[style*="background"]`.
   `getComputedStyle(...).backgroundImage` is read only for elements already enqueued.
 - **Cost:** card, hero and news thumbnails drawn from a CSS class stay fully visible, so the

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage, backgroundFit, firstBackgroundUrl } from '../src/shared/geometry.ts';
+import { shouldDiscoverBackground } from '../src/shared/backgrounds.ts';
 import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
@@ -118,4 +119,13 @@ test('a data-url background survives layer splitting, and no image is no source'
   assert.equal(firstBackgroundUrl('linear-gradient(#000, #111)'), null);
   assert.equal(firstBackgroundUrl('none'), null);
   assert.equal(firstBackgroundUrl(''), null);
+});
+
+test('a class-painted thumbnail is discovered while decorative or container backgrounds are not', () => {
+  const photo = 'url("https://x.test/card.jpg")';
+  assert.equal(shouldDiscoverBackground({ width: 240, height: 160 }, photo, 0), true);
+  assert.equal(shouldDiscoverBackground({ width: 240, height: 160 }, 'linear-gradient(#000, #111)', 0), false);
+  assert.equal(shouldDiscoverBackground({ width: 240, height: 160 }, 'none', 0), false);
+  assert.equal(shouldDiscoverBackground({ width: 24, height: 24 }, photo, 0), false);
+  assert.equal(shouldDiscoverBackground({ width: 900, height: 400 }, photo, 6), false);
 });
