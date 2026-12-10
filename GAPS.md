@@ -177,7 +177,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   or source hash page-locally.
 - **Done when:** right-clicking a missed image covers it until reload.
 
-### [ ] GG-19 Distribution
+### [x] GG-19 Distribution
 - **Now:** unpacked folder + ZIP, developer mode, no updates, Chromium only.
 - **Fix:** at minimum a versioned build artifact and a documented update path; a store listing is a
   separate decision (unpacked scope is deliberate today).

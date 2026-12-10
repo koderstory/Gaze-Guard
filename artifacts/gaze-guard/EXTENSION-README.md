@@ -11,6 +11,27 @@
 
 The companion website is a local detector demonstration and settings editor. It cannot protect other websites. Only the installed extension does that. This is an unpacked development release, not a Chrome Web Store listing. Chrome may show developer-extension warnings.
 
+## Updating an existing build
+Every build is versioned from `extension/manifest.json`, so the download folder holds both a
+version-specific file and the stable name the companion website links to:
+
+- `public/downloads/gaze-guard-<version>.zip` — the build of record for that manifest version.
+- `public/downloads/gaze-guard-extension.zip` — the same bytes, kept for the website's install link.
+
+The build prints the version, the file count and the ZIP's SHA-256. `checksums.json` inside the ZIP lists a
+SHA-256 per packaged file, so a copy can be verified after it is moved.
+
+To update an install:
+1. Rebuild with `pnpm --filter @workspace/gaze-guard run extension:build`, or download the newer ZIP.
+2. Unzip it over the folder you loaded, replacing the old files.
+3. Open `chrome://extensions` and press **Reload** on Gaze Guard.
+4. Confirm the version shown there matches `extension/manifest.json`.
+5. Reload open tabs.
+
+Settings survive the update because they live in Chrome's synced extension storage, not in the unpacked
+folder. Every build also carries `README.md`, `PRIVACY.md` and the model licences, so an updated folder can be
+audited against the source it came from.
+
 ## What this version does
 - Finds images, still video posters and many single CSS background images.
 - Covers pending images by default, then runs bundled BlazeFace, MoveNet MultiPose and Oarriaga appearance models locally.
