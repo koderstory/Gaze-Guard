@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage } from '../src/shared/geometry.ts';
+import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage, backgroundFit } from '../src/shared/geometry.ts';
 import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
@@ -98,4 +98,11 @@ test('icon-size UI images still pass instantly', () => {
 test('a thumbnail whose natural image is tiny is skipped even when stretched', () => {
   assert.equal(shouldScanImage({ renderedWidth: 64, renderedHeight: 64, naturalWidth: 40, naturalHeight: 40 }), false);
   assert.equal(shouldScanImage({ renderedWidth: 64, renderedHeight: 64 }), true);
+});
+
+test('CSS background sizes map onto the drawn-box shapes', () => {
+  assert.equal(backgroundFit('cover'), 'cover');
+  assert.equal(backgroundFit('contain'), 'contain');
+  assert.equal(backgroundFit('auto'), 'fill');
+  assert.equal(backgroundFit('100% 100%'), 'fill');
 });

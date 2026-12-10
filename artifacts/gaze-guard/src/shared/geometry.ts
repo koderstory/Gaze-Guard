@@ -51,6 +51,13 @@ export function protectionRegions(people: LocatedPerson[], confidence: number, w
     .filter(r => r.width > 0 && r.height > 0);
 }
 
+/** `background-size` mapped onto the same three shapes `drawnImageBox` understands. */
+export function backgroundFit(size: string): string {
+  if (size.includes('cover')) return 'cover';
+  if (size.includes('contain')) return 'contain';
+  return 'fill';
+}
+
 /** Resolve `object-position` to the fraction of free space taken before the image on each axis. */
 export function objectPosition(value: string): [number, number] {
   const keywords: Record<string, number> = { center: .5, top: 0, bottom: 1, left: 0, right: 1 };

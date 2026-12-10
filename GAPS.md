@@ -88,7 +88,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 
 ## P1 — ordinary browsing cases
 
-### [ ] GG-05 Head-visible masking for non-`<img>` media
+### [x] GG-05 Head-visible masking for non-`<img>` media
 - **Now:** `cells` is set only when `element instanceof HTMLImageElement`; backgrounds and video
   posters always fall back to whole-element cover.
 - **Fix:** map normalized regions onto the drawn box for backgrounds (using the pending
