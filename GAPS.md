@@ -114,7 +114,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   or document them as out of scope in `EXTENSION-README.md` and drop them from the claim set.
 - **Done when:** either behaviour is covered by a test, or the README limit list names them.
 
-### [ ] GG-09 Profile, rotated and occluded faces
+### [x] GG-09 Profile, rotated and occluded faces
 - **Now:** `rotation: false`, `boxScore ≥ 0.6`, `maxDetected: 12`; profile faces and faces smaller
   than the scaled 384 px input are dropped before classification.
 - **Fix:** evaluate `rotation: true` and a higher face cap with `tools/eval-fast.mjs` on the

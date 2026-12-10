@@ -180,7 +180,11 @@ async function runDetect(
     ctx.drawImage(bitmap, 0, 0, width, height);
 
     const backend = instance.tf.getBackend() || 'unknown';
-    const detected = await instance.detect(canvas);
+    const upright = await instance.detect(canvas);
+    // Profile and strongly rotated faces are missed by the upright pass. Retry once rotated, but only when the
+    // upright pass found nothing at all, so ordinary images keep their latency and a clean image stays cheap.
+    // tools/eval-fast.mjs mirrors this (TWOPASS=1); marbles and goalkeeper samples stay at zero faces either way.
+    const detected = upright.face.length ? upright : await instance.detect(canvas, { face: { detector: { rotation: true } } });
     if (detected.error) throw new Error(String(detected.error));
 
     if (!detected.face.length) {
