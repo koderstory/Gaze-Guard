@@ -11,6 +11,7 @@ type ExtensionApi = {
   runtime: {
     lastError?: { message?: string };
     sendMessage(message: unknown, callback?: (reply?: ImageReply) => void): Promise<unknown>;
+    getURL(path: string): string;
     onMessage: { addListener(listener: (message: unknown) => void): void };
   };
 };
@@ -404,6 +405,7 @@ function scan(root: ParentNode) {
   for (const el of root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"]')) {
     if (el instanceof HTMLImageElement || el instanceof HTMLVideoElement || el.childElementCount < 4) enqueue(el);
   }
+  scanShadows(root);
 }
 const mutations = new MutationObserver(records => {
   attachStyle();
@@ -430,6 +432,30 @@ const mutations = new MutationObserver(records => {
   }
 });
 mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
+
+const shadowRoots = new Set<ShadowRoot>();
+
+/** Page CSS never reaches a shadow tree, so the extension's own mask rules are linked into it. */
+function adoptShadowStyles(root: ShadowRoot) {
+  if (!root.isConnected || root.querySelector('[data-gg-style]')) return;
+  const element = document.createElement('link');
+  element.setAttribute('data-gg-style', '');
+  element.rel = 'stylesheet';
+  element.href = chrome.runtime.getURL('content.css');
+  root.append(element);
+}
+
+/** Walk open shadow roots on every scan, at the same lazy on-screen gate. Closed roots stay unsupported. */
+function scanShadows(root: ParentNode) {
+  for (const host of root.querySelectorAll<HTMLElement>('*')) {
+    const shadow = host.shadowRoot;
+    if (!shadow || shadowRoots.has(shadow)) continue;
+    shadowRoots.add(shadow);
+    mutations.observe(shadow, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
+    adoptShadowStyles(shadow);
+    scan(shadow);
+  }
+}
 document.addEventListener('load', event => {
   if (event.target instanceof HTMLImageElement) enqueue(event.target);
 }, true);
