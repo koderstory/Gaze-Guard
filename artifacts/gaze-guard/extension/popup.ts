@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, setSiteStyle, toggleSite, type ProtectionSettings } from '../src/shared/settings';
 import { loadSettings, saveSettings } from './storage';
+import { describeHealth } from '../src/shared/health';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
 let siteHost: string | null = null;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,6 +33,7 @@ function render() {
     row.append(name, remove); sites.append(row);
   }
   renderSite();
+  renderHealth();
 }
 
 /** The list the current mode reads from: exceptions protect everything else, a list protects only itself. */
@@ -76,6 +78,18 @@ $<HTMLInputElement>('import').onchange = async event => {
   input.value = '';
 };
 void loadSettings().then(value => { settings = value; render(); });
+
+/** Session storage holds what the offscreen detector last reported about itself. */
+const session = (globalThis as { chrome?: {
+  storage: { session?: { get(key: string): Promise<Record<string, unknown>> } };
+} }).chrome?.storage.session;
+
+function renderHealth() {
+  $('health').textContent = describeHealth(undefined);
+  void session?.get('detectorHealth')
+    .then(data => { $('health').textContent = describeHealth(data.detectorHealth); })
+    .catch(() => {});
+}
 
 /** Typed tab access, so this file does not depend on the global chrome declaration being loaded. */
 const tabs = (globalThis as { chrome?: {

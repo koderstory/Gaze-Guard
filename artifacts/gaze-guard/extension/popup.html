@@ -7,6 +7,7 @@
 <section class="primary"><div><h2>Image protection</h2><p id="state">Loading settings…</p></div><label class="toggle"><input id="enabled" type="checkbox" aria-label="Enable image protection"><span></span></label></section>
 <section id="siteSection" class="site" hidden><p><strong id="siteHost"></strong> <span id="siteState"></span></p><select id="siteStyle" aria-label="Cover style on this site"><option value="">Site default style</option><option value="blur">Strong blur</option><option value="solid">Solid cover</option></select><button id="siteToggle" type="button">Pause on this site</button></section>
 <p class="note">Still images &amp; thumbnails only. Female-appearing bodies are protected; heads stay visible where possible.</p>
+<p id="health" class="hint" role="status">Detector: not started yet</p>
 <label class="field">Protection style<select id="style"><option value="blur">Strong blur</option><option value="solid">Solid cover (more private)</option></select></label>
 <label class="field">Blur strength <output id="blurLabel"></output><input type="range" id="blurStrength" min="12" max="64" step="1"></label>
 <label class="field">Appearance confidence <output id="confidenceLabel"></output><input type="range" id="confidence" min="50" max="95" step="1"></label>

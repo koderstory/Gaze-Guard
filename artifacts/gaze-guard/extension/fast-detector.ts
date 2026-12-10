@@ -24,6 +24,11 @@ const MIN_FACE_SCORE = 0.6;
 const FEMALE_MIN_MARGIN = 0.15;
 const MALE_MIN_MARGIN = 0.02;
 let instance: Human | undefined;
+
+/** Backend the live detector settled on, or undefined when models have not loaded. */
+export function fastBackend(): string | undefined {
+  return instance?.tf.getBackend() ?? undefined;
+}
 let loading: Promise<void> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 // Reused across scans: one canvas instead of one allocation per image.

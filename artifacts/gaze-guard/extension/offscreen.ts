@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
-import { fastDetectBlob, preloadFastModels } from './fast-detector';
+import { fastBackend, fastDetectBlob, preloadFastModels } from './fast-detector';
 import { normalizeSettings } from '../src/shared/settings';
+import type { DetectorHealth } from '../src/shared/health';
 import type { ImageRequest, ImageReply } from './messages';
 
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -9,8 +10,14 @@ const WASM_BASE = chrome.runtime.getURL('wasm/');
 const cache = new Map<string, ImageReply>();
 let pending = 0;
 
-// Warm up WASM SIMD + BlazeFace + Gender immediately when offscreen starts.
-void preloadFastModels(MODEL_BASE, WASM_BASE).catch(() => {});
+// Warm up WASM SIMD + BlazeFace + Gender immediately when offscreen starts, and publish the outcome so
+// the options popup can say why images stay covered when the models cannot load.
+const reportHealth = (health: DetectorHealth) => void chrome.storage.session.set({ detectorHealth: health }).catch(() => {});
+reportHealth({ state: 'loading' });
+void preloadFastModels(MODEL_BASE, WASM_BASE)
+  .then(() => reportHealth({ state: 'ready', backend: fastBackend() ?? 'unknown' }))
+  .catch(error => reportHealth({ state: 'unavailable',
+    error: error instanceof Error ? error.message.slice(0, 64) : 'models did not load' }));
 
 function isSafeRemoteUrl(rawUrl: string): boolean {
   if (rawUrl.startsWith('data:')) return true;
