@@ -140,3 +140,19 @@ test('per-site style can be set and cleared', () => {
   assert.deepEqual(setSiteStyle(solid, 'example.com', null).siteOverrides, {});
   assert.equal(setSiteStyle(DEFAULT_SETTINGS, 'not a host', 'solid'), DEFAULT_SETTINGS);
 });
+
+test('playing video and animations stay out of scope unless the user opts in', () => {
+  assert.equal(DEFAULT_SETTINGS.coverPlayingVideo, false);
+  assert.equal(normalizeSettings({ coverPlayingVideo: true }).coverPlayingVideo, true);
+  assert.equal(normalizeSettings({}).coverPlayingVideo, false);
+  const loaded = parseSettingsExport(serializeSettings({ ...DEFAULT_SETTINGS, coverPlayingVideo: true }));
+  assert.equal(loaded.coverPlayingVideo, true);
+});
+
+test('an export written before the video setting existed still imports', () => {
+  const legacy = JSON.parse(serializeSettings(DEFAULT_SETTINGS));
+  delete legacy.coverPlayingVideo;
+  const parsed = parseSettingsExport(JSON.stringify(legacy));
+  assert.equal(parsed.coverPlayingVideo, false);
+  assert.equal(parsed.blurStrength, DEFAULT_SETTINGS.blurStrength);
+});

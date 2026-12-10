@@ -40,13 +40,13 @@ audited against the source it came from.
 - Retains the union of all body masks so one head opening cannot erase another person's mask.
 - If a selected face has no matching body position, protects a wide region below it. This can cover background or other people.
 - Leaves unclassified/uncertain people visible, as the chosen female-appearance-only behavior requires.
-- Offers strong blur, solid cover, confidence, pending cover, error blocking, and per-site exceptions. Subdomains inherit exceptions.
+- Offers strong blur, solid cover, confidence, pending cover, error blocking, per-site exceptions and an optional keep-playing-video-covered mode. Subdomains inherit exceptions.
 - Updates open pages when extension settings change. Extension and companion settings are independent until explicitly imported.
 
 ## Important limits
 This is an assistive filter, not guaranteed prevention. No accuracy, recall or latency claims have been established. Headless, occluded, tiny, side-view and illustrated people can be missed. Recognition is biased by training data. Up to 6 bodies and 20 faces are analyzed per image. The box association is a heuristic; crowded/overlapping people can be mismatched. These are not silhouette segmentation masks.
 
-Playing videos, GIFs and other animations, DRM, canvas/WebGL images, SVG images, closed shadow roots and browser-internal pages are not supported. CSS backgrounds are best effort: the topmost image layer of a multiple background is used, and `::before`/`::after` backgrounds are not scanned. Embedded frames require Chrome site access permission. Site scripts or CSS may override protection. Pages with media already visible before installation/reload may flash. Changing sources, lazy loading, and responsive pictures are re-analyzed, but there is no universal zero-flash guarantee.
+Playing videos, GIFs and other animations are covered only when **Keep playing videos and animations covered** is on (default off), DRM, canvas/WebGL images, SVG images, closed shadow roots and browser-internal pages are not supported. CSS backgrounds are best effort: the topmost image layer of a multiple background is used, and `::before`/`::after` backgrounds are not scanned. Embedded frames require Chrome site access permission. Site scripts or CSS may override protection. Pages with media already visible before installation/reload may flash. Changing sources, lazy loading, and responsive pictures are re-analyzed, but there is no universal zero-flash guarantee.
 
 Images which cannot be read (including hotlink/cookie protected sources, redirects, local network URLs, unsupported formats or oversized media) stay covered by default. You can disable that in settings, but those images will be visible. Disabled protection and website exceptions leave media visible. Disabling the extension or removing it also reveals originals.
 

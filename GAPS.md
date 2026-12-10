@@ -54,7 +54,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   headless torso sample and a back-view sample, and total per-image inference stays inside the
   existing 10 s content-script timeout.
 
-### [ ] GG-02 Playing video and animation are uncovered
+### [x] GG-02 Playing video and animation are uncovered
 - **Now:** the `play` listener clears masks and sets `data-gg-video-ready`; `content.css` then
   stops blurring. Non-poster media is never fetched.
 - **Cost:** YouTube hover previews, muted autoplay and animated GIF/WebP reveal the body while

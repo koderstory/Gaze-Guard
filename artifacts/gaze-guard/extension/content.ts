@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 import { BACKGROUND_PROBE_SELECTOR, MAX_BACKGROUND_PROBES, shouldDiscoverBackground } from '../src/shared/backgrounds';
+import { isAnimatedImage } from '../src/shared/media';
 import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
@@ -216,7 +217,7 @@ function restore(element: HTMLElement) {
       else element.style.removeProperty('filter');
     }
   }
-  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready', 'data-gg-video-cover', 'data-gg-animated-cover']) element.removeAttribute(attr);
   reveals.get(element)?.remove();
   reveals.delete(element);
   clearMasks(element);
@@ -276,6 +277,12 @@ function enqueue(element: HTMLElement) {
   }
   const source = getSource(element);
   if (!source) return;
+  // Animated formats have no single frame to judge, so the opt-in covers them outright.
+  if (settings.coverPlayingVideo && isAnimatedImage(source.source)) {
+    element.setAttribute('data-gg-animated-cover', '');
+    element.setAttribute('data-gg-ready', '');
+    return;
+  }
   if (isSkippableSource(source.source)) {
     markReady(element, source.kind);
     return;
@@ -513,16 +520,24 @@ document.addEventListener('error', event => {
   event.target.setAttribute('data-gg-ready', '');
 }, true);
 document.addEventListener('play', event => {
-  if (event.target instanceof HTMLVideoElement) {
-    const state = states.get(event.target);
-    if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
-    else event.target.style.removeProperty('filter');
-    // Playback must not stay covered by a paused-thumbnail mask.
-    clearMasks(event.target);
-    event.target.removeAttribute('data-gg-masked');
-    event.target.removeAttribute('data-gg-flagged-blur');
-    event.target.setAttribute('data-gg-video-ready', '');
+  if (!(event.target instanceof HTMLVideoElement)) return;
+  if (settings.coverPlayingVideo && isProtectedSite(location.hostname, settings)) {
+    // Opt-in: keep the frame covered for as long as it plays instead of releasing the poster mask.
+    event.target.setAttribute('data-gg-video-cover', '');
+    return;
   }
+  const state = states.get(event.target);
+  if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
+  else event.target.style.removeProperty('filter');
+  // Playback must not stay covered by a paused-thumbnail mask.
+  clearMasks(event.target);
+  event.target.removeAttribute('data-gg-masked');
+  event.target.removeAttribute('data-gg-flagged-blur');
+  event.target.removeAttribute('data-gg-video-cover');
+  event.target.setAttribute('data-gg-video-ready', '');
+}, true);
+document.addEventListener('pause', event => {
+  if (event.target instanceof HTMLVideoElement) event.target.removeAttribute('data-gg-video-cover');
 }, true);
 let resizeTimer: number | undefined;
 function relayoutMasks() {

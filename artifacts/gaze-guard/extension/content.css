@@ -111,3 +111,9 @@ img[data-gg-pinned] {
   text-align: left !important;
   cursor: pointer !important;
 }
+
+/* Opt-in: a playing video or an animated image stays covered instead of being released on play. */
+video[data-gg-video-cover],
+img[data-gg-animated-cover] {
+  filter: blur(calc(var(--gg-blur, 22px) / 2)) brightness(0.15) !important;
+}

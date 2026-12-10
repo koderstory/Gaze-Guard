@@ -9,6 +9,8 @@ export interface ProtectionSettings {
   hideWhileScanning: boolean;
   blockOnError: boolean;
   showBadges: boolean;
+  /** Default off: playing video stays outside the shipped scope unless the user asks for it. */
+  coverPlayingVideo: boolean;
   /** 'all' protects every site except the exceptions; 'listed' protects only the included sites. */
   mode: SiteMode;
   includedSites: string[];
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: ProtectionSettings = {
   hideWhileScanning: true,
   blockOnError: true,
   showBadges: true,
+  coverPlayingVideo: false,
   mode: 'all',
   includedSites: [],
   excludedSites: [],
@@ -53,6 +56,7 @@ export function normalizeSettings(value: unknown): ProtectionSettings {
     hideWhileScanning: bool(data.hideWhileScanning, true),
     blockOnError: bool(data.blockOnError, true),
     showBadges: bool(data.showBadges, true),
+    coverPlayingVideo: bool(data.coverPlayingVideo, false),
     mode: data.mode === 'listed' ? 'listed' : 'all',
     includedSites: normalizeHostnames(data.includedSites),
     excludedSites: normalizeHostnames(data.excludedSites),
