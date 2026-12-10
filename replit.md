@@ -56,4 +56,5 @@ See `.agents/memory/protection-scope.md` for the user's approved filtering and r
 
 ## Pointers
 
+- [GAPS.md](GAPS.md) tracks missing features against the approved protection scenario; tick an item only when its "Done when" check passes.
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
