@@ -95,7 +95,10 @@ function renderHealth() {
 
 /** Typed tab access, so this file does not depend on the global chrome declaration being loaded. */
 const tabs = (globalThis as { chrome?: {
-  tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<Array<{ id?: number; url?: string }>> };
+  tabs: {
+    query(info: { active: boolean; currentWindow: boolean }): Promise<Array<{ id?: number; url?: string }>>;
+    sendMessage(tabId: number, message: { type: string }): Promise<unknown>;
+  };
 } }).chrome?.tabs;
 
 /** The active tab's id and hostname; the hostname is null on pages that cannot be protected. */
@@ -140,5 +143,11 @@ $('siteToggle').onclick = () => {
   if (!siteHost) return;
   settings = toggleSite(settings, siteHost);
   void persist();
+};
+$('cover').onclick = () => {
+  if (activeTabId === undefined) { status('This page cannot be covered.'); return; }
+  const sent = tabs?.sendMessage(activeTabId, { type: 'cover' });
+  void sent?.catch(() => status('This page cannot be covered.'));
+  status('Page covered. Click the page or press Escape to dismiss.');
 };
 void loadSite();

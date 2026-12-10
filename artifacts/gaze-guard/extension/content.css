@@ -75,3 +75,17 @@ html[data-gg-solid] [data-gg-mask] > i {
 html[data-gg-solid] [data-gg-flagged-blur] {
   filter: blur(calc(var(--gg-blur, 22px) / 2)) brightness(0.18) !important;
 }
+
+/* Panic cover: an opaque layer above the page so an already-seen image can be hidden immediately. */
+#gg-cover {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  display: grid !important;
+  place-items: center !important;
+  background: #12110f !important;
+  color: #d9d5cc !important;
+  font: 500 15px/1.5 system-ui, -apple-system, sans-serif !important;
+  text-align: center !important;
+  cursor: pointer !important;
+}

@@ -130,42 +130,42 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 
 ## P2 — control and trust
 
-### [ ] GG-11 Popup knows nothing about the current tab
+### [x] GG-11 Popup knows nothing about the current tab
 - **Now:** the popup shows global settings and a typed-hostname exception form; it never reads the
   active tab's host.
 - **Fix:** show the current host and its state, with "pause on this site" / "resume" using
   `chrome.tabs.query` and the existing `excludedSites`.
 - **Done when:** a user can exclude the open site without typing or leaving the popup.
 
-### [ ] GG-12 No panic control
+### [x] GG-12 No panic control
 - **Fix:** a `commands` keyboard shortcut and a toolbar action that cover the current page
   immediately, independent of detection.
 - **Done when:** the shortcut covers a page within one paint and the state is obvious in the popup.
 
-### [ ] GG-13 Badges cannot be disabled
+### [x] GG-13 Badges cannot be disabled
 - **Now:** `data-gg-flag` labels such as `Female inside 94%` are always drawn on the page.
 - **Cost:** visual noise, and classification text on screenshots or shared screens.
 - **Fix:** add a `showBadges` setting (default on) to `ProtectionSettings` and `content.css`.
 - **Done when:** toggling the setting removes every badge without a reload.
 
-### [ ] GG-14 No detector health surface
+### [x] GG-14 No detector health surface
 - **Now:** model load failure, `Queue full` and timeouts surface only as per-image text.
 - **Fix:** forward offscreen/backend state to the popup (`wasm`, `webgl`, `cpu`, unavailable) and
   show a plain-language status.
 - **Done when:** breaking the model deliberately shows "detector unavailable" in the popup.
 
-### [ ] GG-15 No coverage counters
+### [x] GG-15 No coverage counters
 - **Fix:** count scanned/covered/failed per tab and show it in the popup, page-local only, never
   stored.
 - **Done when:** the popup count matches the masks on a known test page.
 
-### [ ] GG-16 Only an exclusion list
+### [x] GG-16 Only an exclusion list
 - **Now:** `excludedSites` is the only per-site lever; settings are global.
 - **Fix:** an `only` mode (protect listed sites) and optional per-site style/strength, kept within
   the existing `normalizeSettings`/export format.
 - **Done when:** settings export round-trips the new shape and old exports still import.
 
-### [ ] GG-17 Settings never sync
+### [x] GG-17 Settings never sync
 - **Now:** the companion site uses `localStorage`; the extension uses `chrome.storage.local`;
   moving settings requires a manual JSON file.
 - **Fix:** `chrome.storage.sync` for the extension, and either an import on the site or a shared

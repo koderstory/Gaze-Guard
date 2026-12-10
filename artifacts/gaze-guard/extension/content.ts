@@ -446,6 +446,25 @@ async function refresh(next?: unknown) {
 }
 subscribeSettings(value => void refresh(value));
 void refresh();
+
+/** Panic cover: hide the whole viewport at once when something has already been seen. */
+const COVER_MS = 15_000;
+function coverPage() {
+  document.getElementById('gg-cover')?.remove();
+  const cover = document.createElement('div');
+  cover.id = 'gg-cover';
+  cover.setAttribute('role', 'presentation');
+  cover.textContent = 'Gaze Guard cover — click or press Escape to dismiss';
+  const dismiss = () => { cover.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+  cover.addEventListener('click', dismiss, { once: true });
+  document.addEventListener('keydown', onKey);
+  document.documentElement.append(cover);
+  window.setTimeout(dismiss, COVER_MS);
+}
+chrome.runtime.onMessage.addListener(message => {
+  if ((message as { type?: string } | null)?.type === 'cover') coverPage();
+});
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });
 // Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.
 window.setInterval(() => {

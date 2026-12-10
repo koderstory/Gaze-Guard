@@ -23,6 +23,11 @@ type ExtensionApi = {
     createDocument(options: { url: string; reasons: string[]; justification: string }): Promise<void>;
   };
   storage: { session: { set(items: Record<string, unknown>): Promise<void> } };
+  commands: { onCommand: { addListener(listener: (command: string) => void): void } };
+  tabs: {
+    query(query: { active: boolean; currentWindow: boolean }): Promise<Array<{ id?: number }>>;
+    sendMessage(tabId: number, message: { type: string }): Promise<unknown>;
+  };
   action: {
     setBadgeBackgroundColor(options: { tabId: number; color: string }): Promise<void>;
     setBadgeText(options: { tabId: number; text: string }): Promise<void>;
@@ -44,9 +49,16 @@ async function ensureOffscreen() {
 }
 
 chrome.runtime.onInstalled.addListener(async details => {
-  // Settings are seeded on first save; writing defaults here would overwrite a profile that already
-  // has synced settings from another device.
   if (details.reason === 'install') await chrome.runtime.openOptionsPage();
+});
+
+// Keyboard panic cover. The toolbar button in the popup reuses the same content-script command.
+chrome.commands.onCommand.addListener(command => {
+  if (command !== 'cover-page') return;
+  void (async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id !== undefined) await chrome.tabs.sendMessage(tab.id, { type: 'cover' });
+  })().catch(() => {});
 });
 
 function sendToOffscreen(payload: ImageRequest & { target: 'offscreen' }): Promise<ImageReply> {

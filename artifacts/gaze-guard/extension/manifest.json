@@ -5,6 +5,12 @@
   "description": "Locally blur female-appearing bodies in still images and thumbnails, with heads left visible where possible.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "offscreen"],
+  "commands": {
+    "cover-page": {
+      "suggested_key": { "default": "Alt+Shift+G" },
+      "description": "Cover the current page with Gaze Guard"
+    }
+  },
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js" },
   "action": {
