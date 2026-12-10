@@ -1,23 +1,36 @@
 /// <reference types="chrome" />
-import { drawnImageBox } from '../src/shared/geometry';
+import { BACKGROUND_PROBE_SELECTOR, MAX_BACKGROUND_PROBES, shouldDiscoverBackground } from '../src/shared/backgrounds';
+import { isAnimatedImage } from '../src/shared/media';
+import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
 import type { PageCounts } from '../src/shared/counters';
+import { explainError } from '../src/shared/reasons';
 import type { ImageReply, NormalizedRegion } from './messages';
+
+// Structural view of the extension APIs this script uses, so the module never depends on the ambient chrome
+// declaration being part of whichever program compiles it.
+type ExtensionApi = {
+  runtime: {
+    lastError?: { message?: string };
+    sendMessage(message: unknown, callback?: (reply?: ImageReply) => void): Promise<unknown>;
+    getURL(path: string): string;
+    onMessage: { addListener(listener: (message: unknown) => void): void };
+  };
+};
+const chrome = (globalThis as { chrome: ExtensionApi }).chrome;
 
 let settings = DEFAULT_SETTINGS;
 let active = true;
 let generation = 0;
-let queued = new Set<HTMLElement>();
+const queued = new Set<HTMLElement>();
 let running = 0;
 const MAX_CONCURRENT = 6;
-const MIN_SCAN_EDGE = 72;
-const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const masks = new WeakMap<HTMLElement, HTMLDivElement>();
-const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; originalFilter?: string; filterPriority?: string }>();
+const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; natural?: NaturalSize | null; originalFilter?: string; filterPriority?: string }>();
 
 let counts: PageCounts = { scanned: 0, covered: 0, failed: 0 };
 let countsTimer: number | undefined;
@@ -68,23 +81,68 @@ function clearMasks(element: HTMLElement) {
   }
 }
 
-const FULL: NormalizedRegion[] = [{ x: 0, y: 0, width: 1, height: 1 }];
+const reveals = new WeakMap<HTMLElement, HTMLButtonElement>();
 
-/** object-fit and object-position decide where the drawn image sits inside the element box. */
-function drawnBox(element: HTMLElement) {
+/** Unreadable media names its reason and offers a per-image way to show it anyway. */
+function markBlocked(element: HTMLElement, reason: string) {
+  element.setAttribute('data-gg-blocked', '');
+  if (reveals.has(element)) return;
+  const host = element.parentElement;
+  if (!host) return;
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const button = document.createElement('button');
+  button.setAttribute('data-gg-reveal', '');
+  button.type = 'button';
+  button.textContent = `Show anyway — ${reason}`;
+  button.addEventListener('click', () => {
+    element.removeAttribute('data-gg-blocked');
+    element.setAttribute('data-gg-revealed', '');
+    button.remove();
+    reveals.delete(element);
+    clearFlag(element);
+  });
+  host.append(button);
+  reveals.set(element, button);
+}
+
+const FULL: NormalizedRegion[] = [{ x: 0, y: 0, width: 1, height: 1 }];
+type NaturalSize = { width: number; height: number };
+
+/** Natural size of a CSS background or video poster; probed once per URL so regions can be mapped onto it. */
+const naturals = new Map<string, Promise<NaturalSize | null>>();
+function naturalSize(url: string): Promise<NaturalSize | null> {
+  let probe = naturals.get(url);
+  if (!probe) {
+    probe = new Promise<NaturalSize | null>(resolve => {
+      const image = new Image();
+      image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      image.onerror = () => resolve(null);
+      image.src = url;
+    });
+    naturals.set(url, probe);
+  }
+  return probe;
+}
+
+/** object-fit/position and background-size/position decide where the drawn image sits inside the box. */
+function drawnBox(element: HTMLElement, natural?: NaturalSize | null) {
   const rect = element.getBoundingClientRect();
-  if (!(element instanceof HTMLImageElement)) return { left: 0, top: 0, width: rect.width, height: rect.height, rect };
   const style = getComputedStyle(element);
-  const box = drawnImageBox({ width: rect.width, height: rect.height },
-    { width: element.naturalWidth, height: element.naturalHeight }, style.objectFit, style.objectPosition);
-  return { ...box, rect };
+  const replaces = element instanceof HTMLImageElement || element instanceof HTMLVideoElement;
+  let native: NaturalSize;
+  if (element instanceof HTMLImageElement) native = { width: element.naturalWidth, height: element.naturalHeight };
+  else if (element instanceof HTMLVideoElement && element.videoWidth) native = { width: element.videoWidth, height: element.videoHeight };
+  else native = natural ?? { width: rect.width, height: rect.height };
+  const fit = replaces ? style.objectFit : backgroundFit(style.backgroundSize || '');
+  const position = replaces ? style.objectPosition : style.backgroundPosition || '50% 50%';
+  return { ...drawnImageBox({ width: rect.width, height: rect.height }, native, fit, position), rect };
 }
 
 /** Cover each rectangle and never the head, so it stays sharp. Returns false if geometry is unusable. */
-function applyMasks(element: HTMLElement, regions: NormalizedRegion[]): boolean {
+function applyMasks(element: HTMLElement, regions: NormalizedRegion[], natural?: NaturalSize | null): boolean {
   const host = element.parentElement;
   if (!host || !active || !element.isConnected) return false;
-  const box = drawnBox(element);
+  const box = drawnBox(element, natural);
   if (!(box.width > 0 && box.height > 0)) return false;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   let container = masks.get(element);
@@ -117,7 +175,9 @@ function formatReplyFlag(reply: ImageReply): { state: FlagState; label: string }
     return { state: 'error', label: `Error: ${reply.error || 'Failed'}` };
   }
   const pct = typeof reply.score === 'number' && reply.score > 0 ? ` ${reply.score}%` : '';
-  const ms = typeof reply.elapsedMs === 'number' ? (reply.elapsedMs === 0 ? ' · cached' : ` · ${reply.elapsedMs}ms`) : '';
+  const ms = typeof reply.elapsedMs === 'number'
+    ? (reply.elapsedMs === 0 ? ' · cached' : ` · ${reply.elapsedMs}ms`)
+    : '';
   const engine = reply.backend ? ` (${reply.backend})` : '';
   switch (reply.classification) {
     case 'no_human': return { state: 'no_human', label: `No human${ms}${engine}` };
@@ -147,7 +207,8 @@ function attachStyle() { if (document.documentElement && !style.isConnected) doc
 function restore(element: HTMLElement) {
   const state = states.get(element);
   if (state) {
-    const property = state.kind === 'img' ? 'content' : state.kind === 'video' ? '--gg-unused' : 'background-image';
+    const property = state.kind === 'img' ? 'content'
+      : (state.kind === 'video' ? '--gg-unused' : 'background-image');
     if (state.original) element.style.setProperty(property, state.original, state.priority);
     else element.style.removeProperty(property);
     if (state.kind === 'video') {
@@ -156,7 +217,9 @@ function restore(element: HTMLElement) {
       else element.style.removeProperty('filter');
     }
   }
-  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready']) element.removeAttribute(attr);
+  for (const attr of ['data-gg-ready', 'data-gg-blocked', 'data-gg-flagged-blur', 'data-gg-masked', 'data-gg-background-pending', 'data-gg-video-ready', 'data-gg-video-cover', 'data-gg-animated-cover']) element.removeAttribute(attr);
+  reveals.get(element)?.remove();
+  reveals.delete(element);
   clearMasks(element);
   clearFlag(element);
   states.delete(element);
@@ -177,9 +240,9 @@ function getSource(element: HTMLElement): { source: string; kind: 'img' | 'backg
   }
   const saved = states.get(element);
   if (saved?.kind === 'background') return { source: saved.key, kind: 'background' };
-  const bg = getComputedStyle(element).backgroundImage;
-  const match = /^url\(["']?(.*?)["']?\)$/.exec(bg);
-  return match?.[1] ? { source: match[1], kind: 'background' } : null;
+  // Multiple layers and unquoted or quoted urls both come through; the topmost image layer wins.
+  const source = firstBackgroundUrl(getComputedStyle(element).backgroundImage);
+  return source ? { source, kind: 'background' } : null;
 }
 
 function isSkippableSource(source: string): boolean {
@@ -201,6 +264,8 @@ function isOnScreen(rect: DOMRect): boolean {
 
 function enqueue(element: HTMLElement) {
   if (!active || !element.isConnected || element === style) return;
+  // Revealed by hand: leave it alone until the page reloads.
+  if (element.hasAttribute('data-gg-revealed')) return;
   if (element instanceof HTMLImageElement) {
     // Always observe images so late-layout or lazy-loaded thumbnails (e.g. YouTube) are never missed.
     observer.observe(element);
@@ -212,16 +277,21 @@ function enqueue(element: HTMLElement) {
   }
   const source = getSource(element);
   if (!source) return;
+  // Animated formats have no single frame to judge, so the opt-in covers them outright.
+  if (settings.coverPlayingVideo && isAnimatedImage(source.source)) {
+    element.setAttribute('data-gg-animated-cover', '');
+    element.setAttribute('data-gg-ready', '');
+    return;
+  }
   if (isSkippableSource(source.source)) {
     markReady(element, source.kind);
     return;
   }
   const rect = element.getBoundingClientRect();
-  // Skip tiny UI icons and small channel avatars so they appear instantly and don't clog the queue.
-  const isTinyRender = rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE;
-  const isTinyNatural = element instanceof HTMLImageElement
-    && Math.min(element.naturalWidth, element.naturalHeight) < MIN_NATURAL_EDGE;
-  if (isTinyRender || isTinyNatural) {
+  const natural = element instanceof HTMLImageElement ? element : undefined;
+  // Skip UI icons and tracking pixels so they appear instantly; photo-shaped thumbnails from 56 px still scan.
+  if (!shouldScanImage({ renderedWidth: rect.width, renderedHeight: rect.height,
+    naturalWidth: natural?.naturalWidth, naturalHeight: natural?.naturalHeight })) {
     markReady(element, source.kind);
     return;
   }
@@ -247,9 +317,9 @@ const observer = new IntersectionObserver(entries => {
     const source = getSource(el);
     if (!source) continue;
     const rect = el.getBoundingClientRect();
-    if (isSkippableSource(source.source)
-      || (rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE)
-      || (el instanceof HTMLImageElement && Math.min(el.naturalWidth, el.naturalHeight) < MIN_NATURAL_EDGE)) {
+    const natural = el instanceof HTMLImageElement ? el : undefined;
+    if (isSkippableSource(source.source) || !shouldScanImage({ renderedWidth: rect.width,
+      renderedHeight: rect.height, naturalWidth: natural?.naturalWidth, naturalHeight: natural?.naturalHeight })) {
       markReady(el, source.kind);
       continue;
     }
@@ -281,7 +351,7 @@ function pump() {
     setFlag(element, 'scanning', 'Scanning…');
     running++;
     void analyze(source.source, element instanceof HTMLImageElement
-      ? { width: element.naturalWidth, height: element.naturalHeight } : undefined).then(reply => {
+      ? { width: element.naturalWidth, height: element.naturalHeight } : undefined).then(async reply => {
       if (states.get(element) !== state || state.generation !== generation || !active) return;
       if (element instanceof HTMLVideoElement && (!element.paused || element.currentTime > 0)) {
         element.setAttribute('data-gg-video-ready', '');
@@ -296,17 +366,21 @@ function pump() {
         // Blur: mask the body rectangles and leave the head sharp. Solid: fill those rectangles opaquely, or the
         // whole element when no body box exists, which is the lab's solid style. Anything else that cannot be
         // masked falls back to covering the whole element rather than being left uncovered.
+        // Backgrounds and posters get the same body boxes, mapped onto their drawn box instead of the element's.
         let cells: NormalizedRegion[] | null = null;
-        if (element instanceof HTMLImageElement && reply.regions?.length) cells = reply.regions;
+        if (reply.regions?.length) cells = reply.regions;
         else if (settings.style === 'solid') cells = FULL;
-        const masked = cells ? applyMasks(element, cells) : false;        if (masked && cells) {
+        const natural = element instanceof HTMLImageElement ? undefined : await naturalSize(source.source);
+        const masked = cells ? applyMasks(element, cells, natural) : false;
+        if (masked && cells) {
           state.cells = cells;
+          state.natural = natural;
           element.setAttribute('data-gg-masked', '');
         } else {
           element.setAttribute('data-gg-flagged-blur', '');
         }
       } else if (!reply.ok && settings.blockOnError) {
-        if (source.kind === 'img') element.setAttribute('data-gg-blocked', '');
+        if (source.kind === 'img') markBlocked(element, explainError(reply.error));
         if (source.kind === 'background') element.style.setProperty('background-image', 'linear-gradient(#243d36,#243d36)', 'important');
         if (source.kind === 'video') element.style.setProperty('filter', 'brightness(0)', 'important');
       }
@@ -362,12 +436,31 @@ async function analyze(source: string, natural?: { width: number; height: number
   return request;
 }
 
+/**
+ * Class-painted thumbnails are invisible to attribute selectors, so probe a bounded, on-screen sample of
+ * ordinary elements. Style reads are the cost, hence the cap and the on-screen gate.
+ */
+function discoverBackgrounds(root: ParentNode) {
+  let probes = 0;
+  for (const element of root.querySelectorAll<HTMLElement>(BACKGROUND_PROBE_SELECTOR)) {
+    if (probes >= MAX_BACKGROUND_PROBES) return;
+    if (element.hasAttribute('data-gg-ready') || states.has(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (!isOnScreen(rect)) continue;
+    probes++;
+    if (!shouldDiscoverBackground(rect, getComputedStyle(element).backgroundImage, element.childElementCount)) continue;
+    enqueue(element);
+  }
+}
+
 function scan(root: ParentNode) {
   if (!active) return;
   if (root instanceof HTMLElement) enqueue(root);
-  root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"]').forEach(el => {
+  for (const el of root.querySelectorAll<HTMLElement>('img,video[poster],[style*="background"]')) {
     if (el instanceof HTMLImageElement || el instanceof HTMLVideoElement || el.childElementCount < 4) enqueue(el);
-  });
+  }
+  discoverBackgrounds(root);
+  scanShadows(root);
 }
 const mutations = new MutationObserver(records => {
   attachStyle();
@@ -394,6 +487,30 @@ const mutations = new MutationObserver(records => {
   }
 });
 mutations.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
+
+const shadowRoots = new Set<ShadowRoot>();
+
+/** Page CSS never reaches a shadow tree, so the extension's own mask rules are linked into it. */
+function adoptShadowStyles(root: ShadowRoot) {
+  if (!root.isConnected || root.querySelector('[data-gg-style]')) return;
+  const element = document.createElement('link');
+  element.setAttribute('data-gg-style', '');
+  element.rel = 'stylesheet';
+  element.href = chrome.runtime.getURL('content.css');
+  root.append(element);
+}
+
+/** Walk open shadow roots on every scan, at the same lazy on-screen gate. Closed roots stay unsupported. */
+function scanShadows(root: ParentNode) {
+  for (const host of root.querySelectorAll<HTMLElement>('*')) {
+    const shadow = host.shadowRoot;
+    if (!shadow || shadowRoots.has(shadow)) continue;
+    shadowRoots.add(shadow);
+    mutations.observe(shadow, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'poster'] });
+    adoptShadowStyles(shadow);
+    scan(shadow);
+  }
+}
 document.addEventListener('load', event => {
   if (event.target instanceof HTMLImageElement) enqueue(event.target);
 }, true);
@@ -403,21 +520,29 @@ document.addEventListener('error', event => {
   event.target.setAttribute('data-gg-ready', '');
 }, true);
 document.addEventListener('play', event => {
-  if (event.target instanceof HTMLVideoElement) {
-    const state = states.get(event.target);
-    if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
-    else event.target.style.removeProperty('filter');
-    // Playback must not stay covered by a paused-thumbnail mask.
-    clearMasks(event.target);
-    event.target.removeAttribute('data-gg-masked');
-    event.target.removeAttribute('data-gg-flagged-blur');
-    event.target.setAttribute('data-gg-video-ready', '');
+  if (!(event.target instanceof HTMLVideoElement)) return;
+  if (settings.coverPlayingVideo && isProtectedSite(location.hostname, settings)) {
+    // Opt-in: keep the frame covered for as long as it plays instead of releasing the poster mask.
+    event.target.setAttribute('data-gg-video-cover', '');
+    return;
   }
+  const state = states.get(event.target);
+  if (state?.originalFilter) event.target.style.setProperty('filter', state.originalFilter, state.filterPriority);
+  else event.target.style.removeProperty('filter');
+  // Playback must not stay covered by a paused-thumbnail mask.
+  clearMasks(event.target);
+  event.target.removeAttribute('data-gg-masked');
+  event.target.removeAttribute('data-gg-flagged-blur');
+  event.target.removeAttribute('data-gg-video-cover');
+  event.target.setAttribute('data-gg-video-ready', '');
+}, true);
+document.addEventListener('pause', event => {
+  if (event.target instanceof HTMLVideoElement) event.target.removeAttribute('data-gg-video-cover');
 }, true);
 let resizeTimer: number | undefined;
 function relayoutMasks() {
   for (const [element, state] of states) {
-    if (state.cells && element.isConnected) applyMasks(element, state.cells);
+    if (state.cells && element.isConnected) applyMasks(element, state.cells, state.natural);
   }
 }
 window.addEventListener('resize', () => {
@@ -429,9 +554,9 @@ window.addEventListener('scroll', () => {
   if (!active) return;
   window.clearTimeout(scrollTimer);
   scrollTimer = window.setTimeout(() => {
-    document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])').forEach(img => {
+    for (const img of document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])')) {
       if (img.complete && isOnScreen(img.getBoundingClientRect())) enqueue(img);
-    });
+    }
   }, 120);
 }, { passive: true });
 
@@ -472,17 +597,17 @@ chrome.runtime.onMessage.addListener(message => {
 const pinned = new Set<string>();
 function applyPins() {
   if (!pinned.size) return;
-  document.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+  for (const img of document.querySelectorAll<HTMLImageElement>('img')) {
     if (pinned.has(img.currentSrc || img.src)) img.setAttribute('data-gg-pinned', '');
-  });
+  }
 }
 function pinCover(src: string) { pinned.add(src); applyPins(); }
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });
 // Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.
 window.setInterval(() => {
   if (!active || document.hidden) return;
-  document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])').forEach(img => {
+  for (const img of document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])')) {
     if (img.complete) enqueue(img);
-  });
+  }
   applyPins();
 }, 1200);

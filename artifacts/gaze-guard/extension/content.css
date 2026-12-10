@@ -94,3 +94,26 @@ html[data-gg-solid] [data-gg-flagged-blur] {
 img[data-gg-pinned] {
   filter: blur(28px) brightness(0.15) !important;
 }
+
+/* "Show anyway" for an image that could not be read: the reason is in the button itself. */
+[data-gg-reveal] {
+  position: absolute !important;
+  bottom: 6px !important;
+  right: 6px !important;
+  z-index: 2147483646 !important;
+  max-width: calc(100% - 12px) !important;
+  padding: 4px 8px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: rgba(18, 17, 15, 0.92) !important;
+  color: #e7e3da !important;
+  font: 500 11px/1.3 system-ui, -apple-system, sans-serif !important;
+  text-align: left !important;
+  cursor: pointer !important;
+}
+
+/* Opt-in: a playing video or an animated image stays covered instead of being released on play. */
+video[data-gg-video-cover],
+img[data-gg-animated-cover] {
+  filter: blur(calc(var(--gg-blur, 22px) / 2)) brightness(0.15) !important;
+}

@@ -14,7 +14,7 @@ async function persist() {
   render(); status('Settings saved on this device.');
 }
 function render() {
-  for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges'] as const) $<HTMLInputElement>(key).checked = settings[key];
+  for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges', 'coverPlayingVideo'] as const) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>('style').value = settings.style;
   $<HTMLSelectElement>('mode').value = settings.mode;
   $<HTMLInputElement>('blurStrength').value = String(settings.blurStrength);
@@ -40,7 +40,7 @@ function render() {
 
 /** The list the current mode reads from: exceptions protect everything else, a list protects only itself. */
 const siteList = () => settings.mode === 'listed' ? settings.includedSites : settings.excludedSites;
-for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges'] as const)
+for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges', 'coverPlayingVideo'] as const)
   $<HTMLInputElement>(key).onchange = event => { settings[key] = (event.target as HTMLInputElement).checked; void persist(); };
 $<HTMLSelectElement>('style').onchange = event => { settings.style = (event.target as HTMLSelectElement).value === 'solid' ? 'solid' : 'blur'; void persist(); };
 $<HTMLSelectElement>('mode').onchange = event => { settings.mode = (event.target as HTMLSelectElement).value === 'listed' ? 'listed' : 'all'; void persist(); };
