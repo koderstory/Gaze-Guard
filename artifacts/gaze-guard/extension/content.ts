@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { drawnImageBox } from '../src/shared/geometry';
+import { drawnImageBox, shouldScanImage } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
 import type { PageCounts } from '../src/shared/counters';
@@ -11,8 +11,6 @@ let generation = 0;
 let queued = new Set<HTMLElement>();
 let running = 0;
 const MAX_CONCURRENT = 6;
-const MIN_SCAN_EDGE = 72;
-const MIN_NATURAL_EDGE = 48;
 const results = new Map<string, ImageReply>();
 const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
@@ -217,11 +215,10 @@ function enqueue(element: HTMLElement) {
     return;
   }
   const rect = element.getBoundingClientRect();
-  // Skip tiny UI icons and small channel avatars so they appear instantly and don't clog the queue.
-  const isTinyRender = rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE;
-  const isTinyNatural = element instanceof HTMLImageElement
-    && Math.min(element.naturalWidth, element.naturalHeight) < MIN_NATURAL_EDGE;
-  if (isTinyRender || isTinyNatural) {
+  const natural = element instanceof HTMLImageElement ? element : undefined;
+  // Skip UI icons and tracking pixels so they appear instantly; photo-shaped thumbnails from 56 px still scan.
+  if (!shouldScanImage({ renderedWidth: rect.width, renderedHeight: rect.height,
+    naturalWidth: natural?.naturalWidth, naturalHeight: natural?.naturalHeight })) {
     markReady(element, source.kind);
     return;
   }
@@ -247,9 +244,9 @@ const observer = new IntersectionObserver(entries => {
     const source = getSource(el);
     if (!source) continue;
     const rect = el.getBoundingClientRect();
-    if (isSkippableSource(source.source)
-      || (rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) < MIN_SCAN_EDGE)
-      || (el instanceof HTMLImageElement && Math.min(el.naturalWidth, el.naturalHeight) < MIN_NATURAL_EDGE)) {
+    const natural = el instanceof HTMLImageElement ? el : undefined;
+    if (isSkippableSource(source.source) || !shouldScanImage({ renderedWidth: rect.width,
+      renderedHeight: rect.height, naturalWidth: natural?.naturalWidth, naturalHeight: natural?.naturalHeight })) {
       markReady(el, source.kind);
       continue;
     }

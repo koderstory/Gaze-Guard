@@ -1,6 +1,27 @@
 export interface Region { x: number; y: number; width: number; height: number }
 export interface LocatedPerson { body: Region; head: Region | null; femaleScore: number | null }
 
+export const MIN_SCAN_EDGE = 56;
+export const MIN_NATURAL_EDGE = 48;
+
+/**
+ * Photo-shaped tiles are admitted from 56 px so chat previews, search results and sidebar
+ * recommendations get covered, while square or thin UI chrome still needs a full 72 px.
+ */
+export function shouldScanImage(size: {
+  renderedWidth: number; renderedHeight: number; naturalWidth?: number; naturalHeight?: number;
+}): boolean {
+  const { renderedWidth: width, renderedHeight: height } = size;
+  if (!(width > 0) || !(height > 0)) return false;
+  const shortest = Math.min(width, height);
+  const longest = Math.max(width, height);
+  const floor = longest / shortest <= 2 && shortest >= MIN_SCAN_EDGE ? MIN_SCAN_EDGE : 72;
+  if (longest < floor) return false;
+  const naturalWidth = size.naturalWidth || width;
+  const naturalHeight = size.naturalHeight || height;
+  return Math.min(naturalWidth, naturalHeight) >= MIN_NATURAL_EDGE;
+}
+
 export function clampRegion(r: Region, width: number, height: number): Region {
   const x = Math.max(0, Math.min(width, r.x));
   const y = Math.max(0, Math.min(height, r.y));

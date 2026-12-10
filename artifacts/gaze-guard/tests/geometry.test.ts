@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition } from '../src/shared/geometry.ts';
+import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage } from '../src/shared/geometry.ts';
 import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
@@ -81,4 +81,21 @@ test('a body region maps inside the drawn image area', () => {
   const top = box.top + region.y * box.height;
   assert.ok(left + region.width * box.width > 0 && left < 300);
   assert.ok(top + region.height * box.height > 0 && top < 169);
+});
+
+test('a 64 px thumbnail is scanned although it is smaller than the old 72 px floor', () => {
+  assert.equal(shouldScanImage({ renderedWidth: 64, renderedHeight: 64, naturalWidth: 200, naturalHeight: 200 }), true);
+  assert.equal(shouldScanImage({ renderedWidth: 160, renderedHeight: 90, naturalWidth: 1280, naturalHeight: 720 }), true);
+});
+
+test('icon-size UI images still pass instantly', () => {
+  assert.equal(shouldScanImage({ renderedWidth: 32, renderedHeight: 32, naturalWidth: 64, naturalHeight: 64 }), false);
+  assert.equal(shouldScanImage({ renderedWidth: 48, renderedHeight: 48, naturalWidth: 96, naturalHeight: 96 }), false);
+  assert.equal(shouldScanImage({ renderedWidth: 1, renderedHeight: 1, naturalWidth: 1, naturalHeight: 1 }), false);
+  assert.equal(shouldScanImage({ renderedWidth: 0, renderedHeight: 0 }), false);
+});
+
+test('a thumbnail whose natural image is tiny is skipped even when stretched', () => {
+  assert.equal(shouldScanImage({ renderedWidth: 64, renderedHeight: 64, naturalWidth: 40, naturalHeight: 40 }), false);
+  assert.equal(shouldScanImage({ renderedWidth: 64, renderedHeight: 64 }), true);
 });

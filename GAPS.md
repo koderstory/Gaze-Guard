@@ -95,7 +95,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   `background-size`/`background-position`) and for video posters.
 - **Done when:** a CSS-background thumbnail keeps its head sharp like an `<img>` does.
 
-### [ ] GG-06 Small thumbnails skipped
+### [x] GG-06 Small thumbnails skipped
 - **Now:** `MIN_SCAN_EDGE = 72` (rendered) and `MIN_NATURAL_EDGE = 48` skip silently.
 - **Cost:** chat previews, search results and sidebar recommendations stay visible.
 - **Fix:** lower the rendered floor with an aspect-ratio guard instead of a plain size cut, or
