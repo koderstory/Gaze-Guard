@@ -172,7 +172,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
   file the user downloads once. Keep it explicit — no silent connection between the two.
 - **Done when:** the same settings apply after reinstall or on a second profile without hand-editing.
 
-### [ ] GG-18 No per-image escape hatch
+### [x] GG-18 No per-image escape hatch
 - **Fix:** a context-menu "cover this image" / "always cover this element" that stores a selector
   or source hash page-locally.
 - **Done when:** right-clicking a missed image covers it until reload.

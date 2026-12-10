@@ -24,9 +24,15 @@ type ExtensionApi = {
   };
   storage: { session: { set(items: Record<string, unknown>): Promise<void> } };
   commands: { onCommand: { addListener(listener: (command: string) => void): void } };
+  contextMenus: {
+    removeAll(callback?: () => void): void;
+    create(properties: { id: string; title: string; contexts: string[] }): void;
+    onClicked: { addListener(listener: (info: { menuItemId?: string | number; srcUrl?: string },
+      tab?: { id?: number }) => void): void };
+  };
   tabs: {
     query(query: { active: boolean; currentWindow: boolean }): Promise<Array<{ id?: number }>>;
-    sendMessage(tabId: number, message: { type: string }): Promise<unknown>;
+    sendMessage(tabId: number, message: { type: string; src?: string }): Promise<unknown>;
   };
   action: {
     setBadgeBackgroundColor(options: { tabId: number; color: string }): Promise<void>;
@@ -49,7 +55,17 @@ async function ensureOffscreen() {
 }
 
 chrome.runtime.onInstalled.addListener(async details => {
+  // Recreated on every update as well as install, so the id never has to be migrated by hand.
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
+    id: 'gg-cover-image', title: 'Gaze Guard: cover this image', contexts: ['image'],
+  }));
   if (details.reason === 'install') await chrome.runtime.openOptionsPage();
+});
+
+// Escape hatch for an image the detector missed: pin it covered for the life of the page.
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== 'gg-cover-image' || !info.srcUrl || tab?.id === undefined) return;
+  void chrome.tabs.sendMessage(tab.id, { type: 'pin-cover', src: info.srcUrl }).catch(() => {});
 });
 
 // Keyboard panic cover. The toolbar button in the popup reuses the same content-script command.

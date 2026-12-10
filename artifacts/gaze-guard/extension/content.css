@@ -89,3 +89,8 @@ html[data-gg-solid] [data-gg-flagged-blur] {
   text-align: center !important;
   cursor: pointer !important;
 }
+
+/* Escape hatch: right-click pins an image covered for the life of the page, whatever detection says. */
+img[data-gg-pinned] {
+  filter: blur(28px) brightness(0.15) !important;
+}

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Locally blur female-appearing bodies in still images and thumbnails, with heads left visible where possible.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "offscreen"],
+  "permissions": ["storage", "offscreen", "contextMenus"],
   "commands": {
     "cover-page": {
       "suggested_key": { "default": "Alt+Shift+G" },

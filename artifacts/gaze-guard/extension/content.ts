@@ -463,8 +463,20 @@ function coverPage() {
   window.setTimeout(dismiss, COVER_MS);
 }
 chrome.runtime.onMessage.addListener(message => {
-  if ((message as { type?: string } | null)?.type === 'cover') coverPage();
+  const data = message as { type?: string; src?: string } | null;
+  if (data?.type === 'cover') coverPage();
+  if (data?.type === 'pin-cover' && data.src) pinCover(data.src);
 });
+
+/** Images the user pinned covered by hand, matched by URL so a rescan cannot un-cover them. */
+const pinned = new Set<string>();
+function applyPins() {
+  if (!pinned.size) return;
+  document.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+    if (pinned.has(img.currentSrc || img.src)) img.setAttribute('data-gg-pinned', '');
+  });
+}
+function pinCover(src: string) { pinned.add(src); applyPins(); }
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });
 // Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.
 window.setInterval(() => {
@@ -472,4 +484,5 @@ window.setInterval(() => {
   document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])').forEach(img => {
     if (img.complete) enqueue(img);
   });
+  applyPins();
 }, 1200);
