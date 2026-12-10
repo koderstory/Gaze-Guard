@@ -1,12 +1,13 @@
 /// <reference types="chrome" />
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, setSiteStyle, toggleSite, type ProtectionSettings } from '../src/shared/settings';
+import { loadSettings, saveSettings } from './storage';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
 let siteHost: string | null = null;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => { $('feedback').textContent = text; };
 async function persist() {
   settings = normalizeSettings(settings);
-  await chrome.storage.local.set({ settings });
+  await saveSettings(settings);
   render(); status('Settings saved on this device.');
 }
 function render() {
@@ -69,17 +70,22 @@ $<HTMLInputElement>('import').onchange = async event => {
   try {
     if (file.size > 100_000) throw new Error();
     const imported = parseSettingsExport(await file.text());
-    await chrome.storage.local.set({ settings: imported });
+    await saveSettings(imported);
     settings = imported; render(); status('Imported and saved settings.');
   } catch { status('That file is not a valid Gaze Guard settings export.'); }
   input.value = '';
 };
-void chrome.storage.local.get('settings').then(data => { settings = normalizeSettings(data.settings); render(); });
+void loadSettings().then(value => { settings = value; render(); });
+
+/** Typed tab access, so this file does not depend on the global chrome declaration being loaded. */
+const tabs = (globalThis as { chrome?: {
+  tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<Array<{ url?: string }>> };
+} }).chrome?.tabs;
 
 /** The active tab's hostname, or null on pages that cannot be protected. */
 async function loadSite() {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await tabs?.query({ active: true, currentWindow: true }) ?? [];
     const url = new URL(tab?.url ?? '');
     siteHost = url.protocol === 'http:' || url.protocol === 'https:' ? normalizeHostname(url.hostname) : null;
   } catch { siteHost = null; }

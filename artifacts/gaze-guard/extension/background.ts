@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
-import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings } from '../src/shared/settings';
+import { isProtectedSite } from '../src/shared/settings';
+import { loadSettings } from './storage';
 import type { ImageRequest, ImageReply } from './messages';
 
 let creating: Promise<void> | undefined;
@@ -16,8 +17,8 @@ async function ensureOffscreen() {
 }
 
 chrome.runtime.onInstalled.addListener(async details => {
-  const current = await chrome.storage.local.get('settings');
-  if (!current.settings) await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
+  // Settings are seeded on first save; writing defaults here would overwrite a profile that already
+  // has synced settings from another device.
   if (details.reason === 'install') await chrome.runtime.openOptionsPage();
 });
 
@@ -41,7 +42,7 @@ chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string 
   }
   const tabId = sender.tab.id;
   void (async (): Promise<ImageReply> => {
-    const settings = normalizeSettings((await chrome.storage.local.get('settings')).settings);
+    const settings = await loadSettings();
     if (!settings.enabled || !isProtectedSite(new URL(sender.url!).hostname, settings)) return { ok: true, protected: false };
     if (typeof message.source !== 'string' || message.source.length > 6_000_000) throw new Error('Image exceeds the local analysis size limit.');
     if (!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(message.source)) {

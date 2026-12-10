@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
 import { drawnImageBox } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
+import { loadSettings, subscribeSettings } from './storage';
 import type { ImageReply, NormalizedRegion } from './messages';
 
 let settings = DEFAULT_SETTINGS;
@@ -423,12 +424,10 @@ async function refresh(next?: unknown) {
   for (const element of states.keys()) restore(element);
   // Resolve per-site overrides here: the stored settings are global, the applied ones are this host's.
   settings = resolveSettings(location.hostname,
-    normalizeSettings(next ?? (await chrome.storage.local.get('settings')).settings));
+    next === undefined ? await loadSettings() : normalizeSettings(next));
   attachStyle(); scan(document);
 }
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings) void refresh(changes.settings.newValue);
-});
+subscribeSettings(value => void refresh(value));
 void refresh();
 document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(document); }, { once: true });
 // Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.

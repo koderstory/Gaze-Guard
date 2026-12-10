@@ -138,6 +138,16 @@ export function resolveSettings(hostname: string, settings: ProtectionSettings):
   return override ? { ...settings, ...override } : settings;
 }
 
+/**
+ * Settings to apply for a profile. A synced value wins; a local-only value from before settings synced is
+ * migrated up once instead of being replaced by defaults on the first run after an update.
+ */
+export function resolveStoredSettings(synced: unknown, local: unknown):
+  { settings: ProtectionSettings; migrate: boolean } {
+  if (synced !== undefined && synced !== null) return { settings: normalizeSettings(synced), migrate: false };
+  return { settings: normalizeSettings(local), migrate: local !== undefined && local !== null };
+}
+
 function toggleHostname(list: string[], site: string): string[] {
   return list.includes(site) ? list.filter(entry => entry !== site) : [...new Set([...list, site])].sort();
 }
