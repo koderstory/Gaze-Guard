@@ -8,7 +8,7 @@ async function persist() {
   render(); status('Settings saved on this device.');
 }
 function render() {
-  for (const key of ['enabled', 'hideWhileScanning', 'blockOnError'] as const) $<HTMLInputElement>(key).checked = settings[key];
+  for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges'] as const) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>('style').value = settings.style;
   $<HTMLInputElement>('blurStrength').value = String(settings.blurStrength);
   $<HTMLInputElement>('confidence').value = String(Math.round(settings.confidence * 100));
@@ -24,7 +24,7 @@ function render() {
     row.append(name, remove); sites.append(row);
   }
 }
-for (const key of ['enabled', 'hideWhileScanning', 'blockOnError'] as const)
+for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges'] as const)
   $<HTMLInputElement>(key).onchange = event => { settings[key] = (event.target as HTMLInputElement).checked; void persist(); };
 $<HTMLSelectElement>('style').onchange = event => { settings.style = (event.target as HTMLSelectElement).value === 'solid' ? 'solid' : 'blur'; void persist(); };
 for (const key of ['blurStrength', 'confidence'] as const) {

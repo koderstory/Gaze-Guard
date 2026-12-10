@@ -5,6 +5,7 @@ export interface ProtectionSettings {
   style: 'blur' | 'solid';
   hideWhileScanning: boolean;
   blockOnError: boolean;
+  showBadges: boolean;
   excludedSites: string[];
 }
 
@@ -15,6 +16,7 @@ export const DEFAULT_SETTINGS: ProtectionSettings = {
   style: 'blur',
   hideWhileScanning: true,
   blockOnError: true,
+  showBadges: true,
   excludedSites: [],
 };
 
@@ -40,6 +42,7 @@ export function normalizeSettings(value: unknown): ProtectionSettings {
     style: data.style === 'solid' ? 'solid' : 'blur',
     hideWhileScanning: bool(data.hideWhileScanning, true),
     blockOnError: bool(data.blockOnError, true),
+    showBadges: bool(data.showBadges, true),
     excludedSites: Array.isArray(data.excludedSites)
       ? [...new Set(data.excludedSites.filter((x): x is string => typeof x === 'string')
         .map(normalizeHostname).filter((x): x is string => !!x))].slice(0, 200)
@@ -58,6 +61,8 @@ export function parseSettingsExport(text: string): ProtectionSettings {
   }
 
   const data = value as Record<string, unknown>;
+  // Only the fields that existed in the first release are required. Later additions fall back to their
+  // defaults, so an export written by an older build still imports instead of being rejected.
   const complete =
     typeof data.enabled === 'boolean' &&
     typeof data.blurStrength === 'number' &&

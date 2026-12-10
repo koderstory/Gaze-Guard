@@ -20,6 +20,8 @@ type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'mal
 
 function setFlag(element: HTMLElement, flagState: FlagState, label: string) {
   if (!active || !element.isConnected) return;
+  // Badges are diagnostics only; with them off the page shows no detection text at all.
+  if (!settings.showBadges) { clearFlag(element); return; }
   const host = element.parentElement;
   if (!host) return;
   let badge = flags.get(element);

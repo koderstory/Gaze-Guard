@@ -56,3 +56,16 @@ test('invalid JSON and incomplete or malformed settings exports are rejected', (
     assert.throws(() => parseSettingsExport(content));
   }
 });
+
+test('detection badges are on by default and survive an export round trip', () => {
+  assert.equal(DEFAULT_SETTINGS.showBadges, true);
+  const settings = normalizeSettings({ ...DEFAULT_SETTINGS, showBadges: false });
+  assert.equal(parseSettingsExport(serializeSettings(settings)).showBadges, false);
+});
+
+test('an export written before the badge setting existed still imports', () => {
+  const { showBadges: _omitted, ...legacy } = DEFAULT_SETTINGS;
+  const imported = parseSettingsExport(JSON.stringify(legacy));
+  assert.equal(imported.showBadges, true);
+  assert.deepEqual(imported, DEFAULT_SETTINGS);
+});
