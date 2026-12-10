@@ -1,4 +1,5 @@
 /// <reference types="chrome" />
+import type { PageCounts } from '../src/shared/counters';
 import type { ProtectionSettings } from '../src/shared/settings';
 export type ImageClassification =
   | 'no_human'
@@ -34,3 +35,11 @@ export interface ImageReply {
   regions?: NormalizedRegion[];
   error?: string;
 }
+
+/** A content script's running tally for its own page; the background stores it per tab. */
+export interface CountersRequest {
+  type: 'counters';
+  counts: PageCounts;
+}
+
+export type ExtensionRequest = ImageRequest | CountersRequest;

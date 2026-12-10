@@ -1,7 +1,34 @@
 /// <reference types="chrome" />
 import { isProtectedSite } from '../src/shared/settings';
 import { loadSettings } from './storage';
-import type { ImageRequest, ImageReply } from './messages';
+import type { ExtensionRequest, ImageRequest, ImageReply } from './messages';
+
+// Structural view of the extension APIs this worker uses, so the module never depends on the ambient chrome
+// declaration being part of whichever program compiles it.
+type MessageSender = { id?: string; url?: string; tab?: { id?: number } };
+type ExtensionApi = {
+  runtime: {
+    id: string;
+    lastError?: { message?: string };
+    ContextType: { OFFSCREEN_DOCUMENT: string };
+    getContexts(query: { contextTypes: string[] }): Promise<unknown[]>;
+    onInstalled: { addListener(listener: (details: { reason: string }) => unknown): void };
+    onMessage: { addListener(listener: (message: ExtensionRequest & { target?: string },
+      sender: MessageSender, respond: (reply?: ImageReply) => void) => boolean): void };
+    openOptionsPage(): Promise<void>;
+    sendMessage(payload: unknown, callback: (reply?: ImageReply) => void): void;
+  };
+  offscreen: {
+    Reason: { BLOBS: string; WORKERS: string };
+    createDocument(options: { url: string; reasons: string[]; justification: string }): Promise<void>;
+  };
+  storage: { session: { set(items: Record<string, unknown>): Promise<void> } };
+  action: {
+    setBadgeBackgroundColor(options: { tabId: number; color: string }): Promise<void>;
+    setBadgeText(options: { tabId: number; text: string }): Promise<void>;
+  };
+};
+const chrome = (globalThis as { chrome: ExtensionApi }).chrome;
 
 let creating: Promise<void> | undefined;
 // Badge writes are per-tab; re-issuing them for every image cost two IPC round trips per thumbnail.
@@ -35,8 +62,16 @@ function sendToOffscreen(payload: ImageRequest & { target: 'offscreen' }): Promi
   });
 }
 
-chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string }, sender, respond) => {
-  if (message.target === 'offscreen' || message.type !== 'analyze') return false;
+chrome.runtime.onMessage.addListener((message: ExtensionRequest & { target?: string }, sender, respond) => {
+  if (message.target === 'offscreen') return false;
+  if (message.type === 'counters') {
+    const tabId = sender.tab?.id;
+    if (sender.id === chrome.runtime.id && tabId !== undefined) {
+      void chrome.storage.session.set({ [`counters:${tabId}`]: message.counts }).catch(() => {});
+    }
+    return false;
+  }
+  if (message.type !== 'analyze') return false;
   if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url) {
     respond({ ok: false, error: 'Image requests must come from a protected web page.' }); return false;
   }

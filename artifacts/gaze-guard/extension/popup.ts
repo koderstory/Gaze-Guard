@@ -1,9 +1,11 @@
 /// <reference types="chrome" />
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, setSiteStyle, toggleSite, type ProtectionSettings } from '../src/shared/settings';
 import { loadSettings, saveSettings } from './storage';
+import { describeCounts } from '../src/shared/counters';
 import { describeHealth } from '../src/shared/health';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
 let siteHost: string | null = null;
+let activeTabId: number | undefined;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => { $('feedback').textContent = text; };
 async function persist() {
@@ -93,17 +95,27 @@ function renderHealth() {
 
 /** Typed tab access, so this file does not depend on the global chrome declaration being loaded. */
 const tabs = (globalThis as { chrome?: {
-  tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<Array<{ url?: string }>> };
+  tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<Array<{ id?: number; url?: string }>> };
 } }).chrome?.tabs;
 
-/** The active tab's hostname, or null on pages that cannot be protected. */
+/** The active tab's id and hostname; the hostname is null on pages that cannot be protected. */
 async function loadSite() {
   try {
     const [tab] = await tabs?.query({ active: true, currentWindow: true }) ?? [];
+    activeTabId = tab?.id;
     const url = new URL(tab?.url ?? '');
     siteHost = url.protocol === 'http:' || url.protocol === 'https:' ? normalizeHostname(url.hostname) : null;
   } catch { siteHost = null; }
   renderSite();
+  renderCounts();
+}
+
+function renderCounts() {
+  if (activeTabId === undefined) { $('pageCounts').textContent = ''; return; }
+  const key = `counters:${activeTabId}`;
+  void session?.get(key)
+    .then(data => { $('pageCounts').textContent = describeCounts(data[key]); })
+    .catch(() => {});
 }
 
 function renderSite() {

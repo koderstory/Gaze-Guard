@@ -2,6 +2,7 @@
 import { drawnImageBox } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
+import type { PageCounts } from '../src/shared/counters';
 import type { ImageReply, NormalizedRegion } from './messages';
 
 let settings = DEFAULT_SETTINGS;
@@ -17,6 +18,18 @@ const inFlight = new Map<string, Promise<ImageReply>>();
 const flags = new WeakMap<HTMLElement, HTMLSpanElement>();
 const masks = new WeakMap<HTMLElement, HTMLDivElement>();
 const states = new Map<HTMLElement, { key: string; original: string; priority: string; kind: 'img' | 'background' | 'video'; generation: number; cells?: NormalizedRegion[]; originalFilter?: string; filterPriority?: string }>();
+
+let counts: PageCounts = { scanned: 0, covered: 0, failed: 0 };
+let countsTimer: number | undefined;
+
+/** Feed the popup's per-page tally. Debounced: one thumbnail row would otherwise flood the background. */
+function bump(field: keyof PageCounts) {
+  counts = { ...counts, [field]: counts[field] + 1 };
+  window.clearTimeout(countsTimer);
+  countsTimer = window.setTimeout(() => {
+    try { void chrome.runtime.sendMessage({ type: 'counters', counts }).catch(() => {}); } catch { /* page is unloading */ }
+  }, 400);
+}
 
 type FlagState = 'scanning' | 'no_human' | 'human_likely' | 'needs_check' | 'male_inside' | 'female_inside' | 'uncertain' | 'error';
 
@@ -299,6 +312,9 @@ function pump() {
       }
       const flag = formatReplyFlag(reply);
       setFlag(element, flag.state, flag.label);
+      bump('scanned');
+      if (reply.ok && reply.keepBlurred) bump('covered');
+      if (!reply.ok) bump('failed');
       if (source.kind === 'img') element.setAttribute('data-gg-ready', '');
       if (source.kind === 'video') element.setAttribute('data-gg-video-ready', '');
       element.removeAttribute('data-gg-background-pending');
@@ -425,6 +441,7 @@ async function refresh(next?: unknown) {
   // Resolve per-site overrides here: the stored settings are global, the applied ones are this host's.
   settings = resolveSettings(location.hostname,
     next === undefined ? await loadSettings() : normalizeSettings(next));
+  counts = { scanned: 0, covered: 0, failed: 0 };
   attachStyle(); scan(document);
 }
 subscribeSettings(value => void refresh(value));
