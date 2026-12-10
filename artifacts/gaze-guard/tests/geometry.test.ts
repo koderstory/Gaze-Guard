@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage, backgroundFit } from '../src/shared/geometry.ts';
+import { clampRegion, subtractHead, protectionRegions, drawnImageBox, objectPosition, shouldScanImage, backgroundFit, firstBackgroundUrl } from '../src/shared/geometry.ts';
 import { DEFAULT_SETTINGS, marginForConfidence, normalizeSettings, normalizeHostname, isExcluded } from '../src/shared/settings.ts';
 
 const includes = (r: { x:number;y:number;width:number;height:number }, x:number,y:number) =>
@@ -105,4 +105,17 @@ test('CSS background sizes map onto the drawn-box shapes', () => {
   assert.equal(backgroundFit('contain'), 'contain');
   assert.equal(backgroundFit('auto'), 'fill');
   assert.equal(backgroundFit('100% 100%'), 'fill');
+});
+
+test('the topmost background image layer is the one scanned', () => {
+  assert.equal(firstBackgroundUrl('url("https://x.test/a.png")'), 'https://x.test/a.png');
+  assert.equal(firstBackgroundUrl('url(https://x.test/a.png), url(https://x.test/b.png)'), 'https://x.test/a.png');
+  assert.equal(firstBackgroundUrl('linear-gradient(#000, #111), url(https://x.test/a.png)'), 'https://x.test/a.png');
+});
+
+test('a data-url background survives layer splitting, and no image is no source', () => {
+  assert.equal(firstBackgroundUrl('url("data:image/png;base64,AAAA")'), 'data:image/png;base64,AAAA');
+  assert.equal(firstBackgroundUrl('linear-gradient(#000, #111)'), null);
+  assert.equal(firstBackgroundUrl('none'), null);
+  assert.equal(firstBackgroundUrl(''), null);
 });

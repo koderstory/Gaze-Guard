@@ -51,6 +51,33 @@ export function protectionRegions(people: LocatedPerson[], confidence: number, w
     .filter(r => r.width > 0 && r.height > 0);
 }
 
+/** Split a computed `background-image` value on top-level commas, so data URLs stay intact. */
+function backgroundLayers(value: string): string[] {
+  const layers: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let current = '';
+  for (const character of value) {
+    if (quote) { if (character === quote) quote = ''; }
+    else if (character === '"' || character === "'") quote = character;
+    else if (character === '(') depth++;
+    else if (character === ')') depth--;
+    else if (character === ',' && depth === 0) { layers.push(current); current = ''; continue; }
+    current += character;
+  }
+  layers.push(current);
+  return layers;
+}
+
+/** Topmost image layer of a computed `background-image`, or null when the value paints no image. */
+export function firstBackgroundUrl(value: string): string | null {
+  for (const layer of backgroundLayers(value)) {
+    const match = /url\(\s*["']?([^"')]+)["']?\s*\)/.exec(layer);
+    if (match?.[1]) return match[1].trim();
+  }
+  return null;
+}
+
 /** `background-size` mapped onto the same three shapes `drawnImageBox` understands. */
 export function backgroundFit(size: string): string {
   if (size.includes('cover')) return 'cover';

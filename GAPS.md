@@ -108,7 +108,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** an image inside an open shadow root is masked; closed roots stay documented as
   unsupported.
 
-### [ ] GG-08 Pseudo-element and layered backgrounds
+### [x] GG-08 Pseudo-element and layered backgrounds
 - **Now:** one anchored `^url\(…\)$` regex, page elements only.
 - **Fix:** handle `::before`/`::after` backgrounds and take the first layer of a multi-layer value,
   or document them as out of scope in `EXTENSION-README.md` and drop them from the claim set.

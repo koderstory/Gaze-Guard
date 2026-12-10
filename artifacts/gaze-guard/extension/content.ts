@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { backgroundFit, drawnImageBox, shouldScanImage } from '../src/shared/geometry';
+import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from '../src/shared/geometry';
 import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
 import type { PageCounts } from '../src/shared/counters';
@@ -210,9 +210,9 @@ function getSource(element: HTMLElement): { source: string; kind: 'img' | 'backg
   }
   const saved = states.get(element);
   if (saved?.kind === 'background') return { source: saved.key, kind: 'background' };
-  const bg = getComputedStyle(element).backgroundImage;
-  const match = /^url\(["']?(.*?)["']?\)$/.exec(bg);
-  return match?.[1] ? { source: match[1], kind: 'background' } : null;
+  // Multiple layers and unquoted or quoted urls both come through; the topmost image layer wins.
+  const source = firstBackgroundUrl(getComputedStyle(element).backgroundImage);
+  return source ? { source, kind: 'background' } : null;
 }
 
 function isSkippableSource(source: string): boolean {
