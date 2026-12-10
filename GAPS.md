@@ -76,7 +76,7 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** a hover-preview and a muted autoplay page stay covered for the whole playback,
   and the existing release-on-play behaviour is an explicit, defaulted-off setting.
 
-### [ ] GG-03 Lab and extension disagree on detection
+### [x] GG-03 Lab and extension disagree on detection
 - **Now:** `src/shared/detector.ts` uses the 64 px grayscale `gender.json` plus MoveNet; the
   extension uses `faceres` and no body model. `.agents/memory/detection-thresholds.md` records
   the two classifiers disagreeing on 3 of 8 male samples.

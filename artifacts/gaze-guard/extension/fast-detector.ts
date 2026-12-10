@@ -44,7 +44,7 @@ function suppressWebGpuProbe() {
   } catch { /* ignore if non-configurable */ }
 }
 
-function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 'webgl' | 'cpu'): Partial<Config> {
+export function fastModelConfig(modelBase: string, wasmBase: string, backend: 'wasm' | 'webgl' | 'cpu'): Partial<Config> {
   return {
     backend,
     modelBasePath: modelBase,
