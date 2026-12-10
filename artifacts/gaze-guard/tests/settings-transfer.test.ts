@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS,
+  isExcluded,
   normalizeSettings,
   parseSettingsExport,
   serializeSettings,
+  toggleExcludedSite,
 } from '../src/shared/settings.ts';
 
 test('companion settings export imports without changing settings or exceptions', () => {
@@ -68,4 +70,17 @@ test('an export written before the badge setting existed still imports', () => {
   const imported = parseSettingsExport(JSON.stringify(legacy));
   assert.equal(imported.showBadges, true);
   assert.deepEqual(imported, DEFAULT_SETTINGS);
+});
+
+test('toggling the current site adds then removes exactly one exception', () => {
+  const excluded = toggleExcludedSite(DEFAULT_SETTINGS, 'https://www.example.com/watch?v=1');
+  assert.deepEqual(excluded.excludedSites, ['www.example.com']);
+  assert.equal(isExcluded('www.example.com', excluded), true);
+  assert.deepEqual(toggleExcludedSite(excluded, 'www.example.com').excludedSites, []);
+});
+
+test('toggling keeps a malformed hostname from changing anything', () => {
+  const settings = { ...DEFAULT_SETTINGS, excludedSites: ['example.org'] };
+  assert.equal(toggleExcludedSite(settings, 'not a host'), settings);
+  assert.deepEqual(toggleExcludedSite(settings, '').excludedSites, ['example.org']);
 });

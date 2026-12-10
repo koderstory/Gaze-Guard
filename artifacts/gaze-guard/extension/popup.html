@@ -5,6 +5,7 @@
 <header><img src="icons/48.png" width="36" height="36" alt=""><div><h1>Gaze Guard</h1><p>Private by design. Intentional by choice.</p></div><span class="version">v0.1</span></header>
 <main>
 <section class="primary"><div><h2>Image protection</h2><p id="state">Loading settings…</p></div><label class="toggle"><input id="enabled" type="checkbox" aria-label="Enable image protection"><span></span></label></section>
+<section id="siteSection" class="site" hidden><p><strong id="siteHost"></strong> <span id="siteState"></span></p><button id="siteToggle" type="button">Pause on this site</button></section>
 <p class="note">Still images &amp; thumbnails only. Female-appearing bodies are protected; heads stay visible where possible.</p>
 <label class="field">Protection style<select id="style"><option value="blur">Strong blur</option><option value="solid">Solid cover (more private)</option></select></label>
 <label class="field">Blur strength <output id="blurLabel"></output><input type="range" id="blurStrength" min="12" max="64" step="1"></label>

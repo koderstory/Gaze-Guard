@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, type ProtectionSettings } from '../src/shared/settings';
+import { DEFAULT_SETTINGS, isExcluded, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, toggleExcludedSite, type ProtectionSettings } from '../src/shared/settings';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
+let siteHost: string | null = null;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string) => { $('feedback').textContent = text; };
 async function persist() {
@@ -23,6 +24,7 @@ function render() {
     remove.onclick = () => { settings.excludedSites = settings.excludedSites.filter(site => site !== hostname); void persist(); };
     row.append(name, remove); sites.append(row);
   }
+  renderSite();
 }
 for (const key of ['enabled', 'hideWhileScanning', 'blockOnError', 'showBadges'] as const)
   $<HTMLInputElement>(key).onchange = event => { settings[key] = (event.target as HTMLInputElement).checked; void persist(); };
@@ -63,3 +65,30 @@ $<HTMLInputElement>('import').onchange = async event => {
   input.value = '';
 };
 void chrome.storage.local.get('settings').then(data => { settings = normalizeSettings(data.settings); render(); });
+
+/** The active tab's hostname, or null on pages that cannot be protected. */
+async function loadSite() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const url = new URL(tab?.url ?? '');
+    siteHost = url.protocol === 'http:' || url.protocol === 'https:' ? normalizeHostname(url.hostname) : null;
+  } catch { siteHost = null; }
+  renderSite();
+}
+
+function renderSite() {
+  const section = $('siteSection');
+  if (!siteHost) { section.hidden = true; return; }
+  section.hidden = false;
+  $('siteHost').textContent = siteHost;
+  const paused = isExcluded(siteHost, settings);
+  $('siteState').textContent = paused ? 'Paused here' : 'Protected here';
+  $<HTMLButtonElement>('siteToggle').textContent = paused ? 'Resume protection' : 'Pause on this site';
+}
+
+$('siteToggle').onclick = () => {
+  if (!siteHost) return;
+  settings = toggleExcludedSite(settings, siteHost);
+  void persist();
+};
+void loadSite();

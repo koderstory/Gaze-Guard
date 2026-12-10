@@ -84,6 +84,19 @@ export function isExcluded(hostname: string, settings: ProtectionSettings): bool
 }
 
 /**
+ * Add or remove one site from the exception list and return a new settings object. An inherited parent rule
+ * is left alone: a subdomain is still excluded by it, so the host would not become protected either way.
+ */
+export function toggleExcludedSite(settings: ProtectionSettings, hostname: string): ProtectionSettings {
+  const site = normalizeHostname(hostname);
+  if (!site) return settings;
+  const excludedSites = settings.excludedSites.includes(site)
+    ? settings.excludedSites.filter(entry => entry !== site)
+    : [...new Set([...settings.excludedSites, site])].sort();
+  return { ...settings, excludedSites };
+}
+
+/**
  * Confidence is a 0.5-0.95 probability, but the fast detector's faceres model reports a margin from 50/50.
  * Scale the setting onto the calibrated margin so the default reproduces today's threshold and raising it
  * actually tightens detection instead of being ignored.
