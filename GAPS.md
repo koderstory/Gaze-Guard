@@ -53,6 +53,17 @@ Scope: `P0` breaks the scenario, `P1` ordinary browsing cases, `P2` control/trus
 - **Done when:** `node tools/eval-fast.mjs` (or a successor harness) reports coverage for a
   headless torso sample and a back-view sample, and total per-image inference stays inside the
   existing 10 s content-script timeout.
+- **Decision (user):** cover only when a head is classifiable. No body-appearance model is
+  bundled, so a headless torso cannot be classified at all; such content stays visible and is
+  documented as a limit rather than covered blind.
+- **Status:** partly shipped. `movenet-multipose` is in the extension build and the second stage
+  runs only when the face pass finds nothing and the first pass stayed inside
+  `SECOND_STAGE_BUDGET_MS` (4 s): MoveNet locates bodies, `poseHeadBox` (`geometry.ts`) turns the
+  pose head keypoints into a crop, and the crop is classified — only a classifiable female head
+  produces coverage, and it reuses `bodyRegions`, so the head stays sharp. `tools/eval-pose.mjs`
+  measures the stage. **Still open:** on every sample available here (back view, headless torso,
+  distant crowd) the second stage found bodies but no classifiable head, so the coverage gain in
+  the done-when is unproven; the shipped part is the plumbing, not proof.
 
 ### [x] GG-02 Playing video and animation are uncovered
 - **Now:** the `play` listener clears masks and sets `data-gg-video-ready`; `content.css` then

@@ -85,6 +85,36 @@ export function backgroundFit(size: string): string {
   return 'fill';
 }
 
+export interface PosePoint { part?: string; x: number; y: number; score?: number }
+
+/** MoveNet head keypoints, matched by name when the detector supplies one, else by MoveNet's fixed order. */
+const HEAD_PARTS = ['nose', 'leftEye', 'rightEye', 'leftEar', 'rightEar'];
+const HEAD_KEYPOINTS = [0, 1, 2, 3, 4];
+const MIN_KEYPOINT_SCORE = 0.3;
+
+/**
+ * Head box from pose keypoints, in pixels, or null when no head point is visible. A headless or cropped-at-neck
+ * image has no appearance estimate, so the approved scope keeps it visible instead of covering blind.
+ */
+export function poseHeadBox(points: PosePoint[], width: number, height: number): Region | null {
+  // Named keypoints are authoritative; the positional fallback only applies to bare MoveNet order input.
+  const head = points.some(point => point.part)
+    ? points.filter(point => point.part && HEAD_PARTS.includes(point.part))
+    : HEAD_KEYPOINTS.map(index => points[index]).filter(Boolean);
+  const seen = head
+    .filter((point): point is PosePoint => (point.score ?? 1) >= MIN_KEYPOINT_SCORE)
+    .map(point => ({ x: point.x * width, y: point.y * height }));
+  if (!seen.length) return null;
+  const xs = seen.map(point => point.x);
+  const ys = seen.map(point => point.y);
+  const left = Math.min(...xs), right = Math.max(...xs);
+  const top = Math.min(...ys), bottom = Math.max(...ys);
+  // Nose, eyes and ears sit inside the head, so pad outward and square the box to keep the whole face in frame.
+  const side = Math.max(right - left, bottom - top, 8) * 2.4;
+  const centerX = (left + right) / 2, centerY = (top + bottom) / 2;
+  return clampRegion({ x: centerX - side / 2, y: centerY - side / 2, width: side, height: side }, width, height);
+}
+
 /** Resolve `object-position` to the fraction of free space taken before the image on each axis. */
 export function objectPosition(value: string): [number, number] {
   const keywords: Record<string, number> = { center: .5, top: 0, bottom: 1, left: 0, right: 1 };
