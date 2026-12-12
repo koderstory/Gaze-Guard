@@ -10,9 +10,24 @@ const WASM_BASE = chrome.runtime.getURL('wasm/');
 const cache = new Map<string, ImageReply>();
 let pending = 0;
 
-// Warm up WASM SIMD + BlazeFace + Gender immediately when offscreen starts, and publish the outcome so
+// Warm up WASM SIMD + BlazeFace + faceres immediately when offscreen starts, and publish the outcome so
 // the options popup can say why images stay covered when the models cannot load.
-const reportHealth = (health: DetectorHealth) => void chrome.storage.session.set({ detectorHealth: health }).catch(() => {});
+// Offscreen documents only get chrome.runtime here (no storage API object in Chrome 159), so health goes through
+// the background. A missing API must never abort this script: the message listener below would never register
+// and every image would fail with "Receiving end does not exist".
+// The background service worker may still be waking up when this document starts, so an early report can be
+// dropped. Retry a few times; the popup reads the latest value.
+let health: DetectorHealth = { state: 'loading' };
+let healthSent = 0;
+const reportHealth = (next: DetectorHealth, attempt = 0) => {
+  health = next;
+  try {
+    void chrome.runtime.sendMessage({ type: 'health', health: next }).then(() => { healthSent = Date.now(); }).catch(() => {
+      // The service worker may still be waking; a later analyse message re-sends this anyway.
+      if (attempt < 3) setTimeout(() => reportHealth(next, attempt + 1), 1200 * (attempt + 1));
+    });
+  } catch { /* detection matters more */ }
+};
 reportHealth({ state: 'loading' });
 void preloadFastModels(MODEL_BASE, WASM_BASE)
   .then(() => reportHealth({ state: 'ready', backend: fastBackend() ?? 'unknown' }))
@@ -83,6 +98,8 @@ async function process(message: ImageRequest): Promise<ImageReply> {
 
 chrome.runtime.onMessage.addListener((message: ImageRequest & { target?: string }, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message.target !== 'offscreen' || message.type !== 'analyze') return;
+  // A dropped first report would otherwise leave the popup saying "loading" for the life of the profile.
+  if (Date.now() - healthSent > 3_000) reportHealth(health);
   if (pending >= 80) { respond({ ok: false, error: 'Queue full' }); return; }
   pending++;
   void process(message)

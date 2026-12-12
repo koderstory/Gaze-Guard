@@ -502,7 +502,9 @@ function adoptShadowStyles(root: ShadowRoot) {
 
 /** Walk open shadow roots on every scan, at the same lazy on-screen gate. Closed roots stay unsupported. */
 function scanShadows(root: ParentNode) {
-  for (const host of root.querySelectorAll<HTMLElement>('*')) {
+  // A host added by a mutation is itself the scan root, so include it or its shadow tree is never visited.
+  const hosts: Element[] = root instanceof Element ? [root, ...root.querySelectorAll('*')] : [...root.querySelectorAll('*')];
+  for (const host of hosts) {
     const shadow = host.shadowRoot;
     if (!shadow || shadowRoots.has(shadow)) continue;
     shadowRoots.add(shadow);
@@ -550,11 +552,18 @@ window.addEventListener('resize', () => {
   resizeTimer = window.setTimeout(() => { relayoutMasks(); scan(document); }, 250);
 });
 let scrollTimer: number | undefined;
+/** Unscanned images in the page and in every shadow tree the scan has adopted: a shadow image never fires a
+ * document-level load event, so the sweep has to look inside the roots too. */
+function* pendingImages(): Generator<HTMLImageElement> {
+  yield* document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])');
+  for (const root of shadowRoots) yield* root.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])');
+}
+
 window.addEventListener('scroll', () => {
   if (!active) return;
   window.clearTimeout(scrollTimer);
   scrollTimer = window.setTimeout(() => {
-    for (const img of document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])')) {
+    for (const img of pendingImages()) {
       if (img.complete && isOnScreen(img.getBoundingClientRect())) enqueue(img);
     }
   }, 120);
@@ -606,7 +615,7 @@ document.addEventListener('DOMContentLoaded', () => { attachStyle(); scan(docume
 // Lightweight safety sweep so late-layout or lazy-loaded images (e.g. YouTube) never stay stuck blurred.
 window.setInterval(() => {
   if (!active || document.hidden) return;
-  for (const img of document.querySelectorAll<HTMLImageElement>('img:not([data-gg-ready])')) {
+  for (const img of pendingImages()) {
     if (img.complete) enqueue(img);
   }
   applyPins();
