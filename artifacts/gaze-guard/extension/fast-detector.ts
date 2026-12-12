@@ -2,11 +2,11 @@
 import Human from '@vladmandic/human';
 import type { BodyResult } from '@vladmandic/human';
 import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/shared/geometry';
-import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds';
+import { FEMALE_MIN_MARGIN, GENDER_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds';
 import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
-import { startYunet, yunetFaces, yunetReady } from './yunet';
+import { startYunet, yunetFaces, yunetReady, type YunetFace } from './yunet';
 import { asFaceresRuntime, faceGender, faceresReady, startFaceres } from './faceres';
 
 export interface FastDetectResult {
@@ -433,38 +433,53 @@ async function humanGender(crop: HTMLCanvasElement): Promise<{ gender: 'male' | 
     .filter(item => (item.boxScore ?? item.score ?? 0) >= MIN_FACE_SCORE)
     .sort((a, b) => (b.boxScore ?? b.score ?? 0) - (a.boxScore ?? a.score ?? 0))[0];
   const margin = Number(best?.genderScore) || 0;
-  if (!best || (best.gender !== 'female' && best.gender !== 'male')) return null;
+  if (!best || margin < GENDER_MIN_MARGIN) return null;
+  if (best.gender !== 'female' && best.gender !== 'male') return null;
   return { gender: best.gender, margin };
 }
 let faceCanvas: HTMLCanvasElement | undefined;
 
-/**
- * YuNet locates the faces, faceres still decides gender on a crop of each one. Grouping detection and gender
- * this way keeps the cover decision in one place and avoids the small-face misses of the old detector.
- */
-async function yunetScoredFaces(bitmap: ImageBitmap, width: number, height: number): Promise<ScoredFace[]> {
-  const detected = await yunetFaces(bitmap);
-  if (!detected.length) return [];
+/** Framings faceres is asked about the same face. Sunglasses, headscarves and low angles flip a single crop. */
+const FACE_ZOOMS = [1.1, 1.6, 2.4];
+
+/** Majority vote over the framings; the margin is averaged across the framings that agreed. */
+async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<{ gender: 'male' | 'female'; margin: number } | null> {
   faceCanvas ??= document.createElement('canvas');
   faceCanvas.width = FACE_CROP;
   faceCanvas.height = FACE_CROP;
   const ctx = faceCanvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas unavailable');
-  const scaleX = width / bitmap.width, scaleY = height / bitmap.height;
-  const scored: ScoredFace[] = [];
-  for (const face of detected) {
-    // Square crop around the head: faceres was trained on whole faces with a little context.
-    const side = Math.max(face.width, face.height) * 2;
-    const sx = Math.max(0, Math.round(face.x + face.width / 2 - side / 2));
-    const sy = Math.max(0, Math.round(face.y + face.height / 2 - side / 2));
+  if (!ctx) return null;
+  const centreX = face.x + face.width / 2;
+  const centreY = face.y + face.height / 2;
+  const votes: Array<{ gender: 'male' | 'female'; margin: number }> = [];
+  for (const zoom of FACE_ZOOMS) {
+    const side = Math.max(face.width, face.height) * zoom;
+    const sx = Math.max(0, Math.round(centreX - side / 2));
+    const sy = Math.max(0, Math.round(centreY - side / 2));
     const sw = Math.min(bitmap.width - sx, Math.round(side));
     const sh = Math.min(bitmap.height - sy, Math.round(side));
     if (sw < 8 || sh < 8) continue;
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, FACE_CROP, FACE_CROP);
-    const gender = faceresReady()
-      ? await faceGender(faceCanvas)
-      // faceres unavailable: fall back to Human on the same crop rather than reporting no gender at all.
-      : await humanGender(faceCanvas);
+    // faceres unavailable: fall back to Human on the same crop rather than reporting no gender at all.
+    const vote = faceresReady() ? await faceGender(faceCanvas) : await humanGender(faceCanvas);
+    if (vote) votes.push(vote);
+  }
+  if (!votes.length) return null;
+  const females = votes.filter(vote => vote.gender === 'female');
+  const majority = females.length * 2 > votes.length ? females : votes.filter(vote => vote.gender === 'male');
+  if (!majority.length) return null;
+  const margin = majority.reduce((sum, vote) => sum + vote.margin, 0) / majority.length;
+  // A weak call is no call: reporting "male" at 0.2 leaves a woman visible while claiming certainty.
+  if (margin < GENDER_MIN_MARGIN) return null;
+  return { gender: majority[0].gender, margin };
+}
+
+/** Score YuNet boxes that are already in bitmap pixels. */
+async function scoreFaces(bitmap: ImageBitmap, faces: YunetFace[], width: number, height: number): Promise<ScoredFace[]> {
+  const scaleX = width / bitmap.width, scaleY = height / bitmap.height;
+  const scored: ScoredFace[] = [];
+  for (const face of faces) {
+    const gender = await voteGender(bitmap, face);
     scored.push({
       // verified: YuNet already applied the score gate in natural pixels, so the grid-space size check is moot.
       box: [face.x * scaleX, face.y * scaleY, face.width * scaleX, face.height * scaleY],
@@ -475,4 +490,36 @@ async function yunetScoredFaces(bitmap: ImageBitmap, width: number, height: numb
     });
   }
   return scored;
+}
+
+/**
+ * Nothing at full size means the faces are small — people crouched on a court, a distant crowd. Each quadrant
+ * is graded at the full model resolution instead of being squeezed into one pass.
+ */
+async function gridFaces(bitmap: ImageBitmap): Promise<YunetFace[]> {
+  const columns = 2, rows = 2;
+  const cellWidth = Math.floor(bitmap.width / columns), cellHeight = Math.floor(bitmap.height / rows);
+  const faces: YunetFace[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const x = column * cellWidth, y = row * cellHeight;
+      // Overlap the seams so a face on a boundary is whole in one of the cells.
+      const w = Math.min(cellWidth + 16, bitmap.width - x), h = Math.min(cellHeight + 16, bitmap.height - y);
+      if (w < 32 || h < 32) continue;
+      const cell = await createImageBitmap(bitmap, x, y, w, h);
+      try {
+        for (const face of await yunetFaces(cell)) faces.push({ ...face, x: face.x + x, y: face.y + y });
+      } finally {
+        cell.close();
+      }
+    }
+  }
+  return faces;
+}
+
+async function yunetScoredFaces(bitmap: ImageBitmap, width: number, height: number): Promise<ScoredFace[]> {
+  const detected = await yunetFaces(bitmap);
+  // Short or square photos never reach the wide-image tiles, so small faces there are only found this way.
+  const faces = detected.length || bitmap.width < 640 ? detected : await gridFaces(bitmap);
+  return scoreFaces(bitmap, faces, width, height);
 }
