@@ -2,12 +2,12 @@
 import Human from '@vladmandic/human';
 import type { BodyResult } from '@vladmandic/human';
 import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/shared/geometry';
-import { FEMALE_MIN_MARGIN, GENDER_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds';
+import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds';
 import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
 import { startYunet, yunetFaces, yunetReady, type YunetFace } from './yunet';
-import { asFaceresRuntime, faceGender, faceresReady, startFaceres } from './faceres';
+import { asFaceresRuntime, decideGender, faceGender, faceresReady, startFaceres, type FaceGender } from './faceres';
 
 export interface FastDetectResult {
   classification: ImageClassification;
@@ -427,23 +427,26 @@ function summary(
 const FACE_CROP = 224;
 
 /** Human-based gender for one crop, used only when faceres could not be loaded. */
-async function humanGender(crop: HTMLCanvasElement): Promise<{ gender: 'male' | 'female'; margin: number } | null> {
+async function humanGender(crop: HTMLCanvasElement): Promise<FaceGender | null> {
   const result = await instance!.detect(crop);
   const best = (result.face ?? [])
     .filter(item => (item.boxScore ?? item.score ?? 0) >= MIN_FACE_SCORE)
     .sort((a, b) => (b.boxScore ?? b.score ?? 0) - (a.boxScore ?? a.score ?? 0))[0];
-  const margin = Number(best?.genderScore) || 0;
-  if (!best || margin < GENDER_MIN_MARGIN) return null;
-  if (best.gender !== 'female' && best.gender !== 'male') return null;
-  return { gender: best.gender, margin };
+  if (!best || (best.gender !== 'female' && best.gender !== 'male')) return null;
+  const margin = Number(best.genderScore) || 0;
+  const probability = best.gender === 'female' ? 0.5 - margin / 2 : 0.5 + margin / 2;
+  return { gender: best.gender, margin, probability };
 }
 let faceCanvas: HTMLCanvasElement | undefined;
 
 /** Framings faceres is asked about the same face. Sunglasses, headscarves and low angles flip a single crop. */
 const FACE_ZOOMS = [1.1, 1.6, 2.4];
 
-/** Majority vote over the framings; the margin is averaged across the framings that agreed. */
-async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<{ gender: 'male' | 'female'; margin: number } | null> {
+/**
+ * Female-first over the framings: the single most female-leaning crop decides, so one sympathetic framing is
+ * enough to cover and a face only reads male when every framing leans that way.
+ */
+async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<FaceGender | null> {
   faceCanvas ??= document.createElement('canvas');
   faceCanvas.width = FACE_CROP;
   faceCanvas.height = FACE_CROP;
@@ -451,7 +454,7 @@ async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<{ gende
   if (!ctx) return null;
   const centreX = face.x + face.width / 2;
   const centreY = face.y + face.height / 2;
-  const votes: Array<{ gender: 'male' | 'female'; margin: number }> = [];
+  const votes: FaceGender[] = [];
   for (const zoom of FACE_ZOOMS) {
     const side = Math.max(face.width, face.height) * zoom;
     const sx = Math.max(0, Math.round(centreX - side / 2));
@@ -464,14 +467,7 @@ async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<{ gende
     const vote = faceresReady() ? await faceGender(faceCanvas) : await humanGender(faceCanvas);
     if (vote) votes.push(vote);
   }
-  if (!votes.length) return null;
-  const females = votes.filter(vote => vote.gender === 'female');
-  const majority = females.length * 2 > votes.length ? females : votes.filter(vote => vote.gender === 'male');
-  if (!majority.length) return null;
-  const margin = majority.reduce((sum, vote) => sum + vote.margin, 0) / majority.length;
-  // A weak call is no call: reporting "male" at 0.2 leaves a woman visible while claiming certainty.
-  if (margin < GENDER_MIN_MARGIN) return null;
-  return { gender: majority[0].gender, margin };
+  return decideGender(votes);
 }
 
 /** Score YuNet boxes that are already in bitmap pixels. */

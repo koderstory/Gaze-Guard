@@ -1,4 +1,5 @@
 /// <reference types="chrome" />
+import { FEMALE_LEANING_MAX_PROBABILITY, FEMALE_MIN_MARGIN } from '../src/shared/detection-thresholds';
 
 /**
  * faceres used directly, without Human's detector in front of it. Human only exposes gender through its own
@@ -59,6 +60,8 @@ export interface FaceGender {
   gender: 'female' | 'male';
   /** 0..0.99 margin from 50/50, the same units Human reports. */
   margin: number;
+  /** Raw model output for this crop: <= 0.5 female, >= 0.5 male. Callers may weigh it instead of the verdict. */
+  probability: number;
 }
 
 /** Classify one face crop. The canvas is drawn at the model's input size by the caller. */
@@ -84,8 +87,24 @@ export async function faceGender(canvas: HTMLCanvasElement): Promise<FaceGender 
   }
 }
 
+/**
+ * Female-first over the crops of one face: the most female-leaning crop decides, so a face reads male only when
+ * every crop leans that way. Covering a borderline man is the cheaper mistake than leaving a woman visible.
+ */
+export function decideGender(votes: FaceGender[]): FaceGender | null {
+  if (!votes.length) return null;
+  const mostFemale = votes.reduce((low, vote) => (vote.probability < low.probability ? vote : low));
+  const mostMale = votes.reduce((high, vote) => (vote.probability > high.probability ? vote : high));
+  if (mostFemale.probability <= FEMALE_LEANING_MAX_PROBABILITY) {
+    // Reaching the female bar means covering, which also means honouring the cover gate's minimum margin.
+    const margin = Math.max(FEMALE_MIN_MARGIN, (0.5 - mostFemale.probability) * 2);
+    return { gender: 'female', margin, probability: mostFemale.probability };
+  }
+  return { gender: 'male', margin: (mostMale.probability - 0.5) * 2, probability: mostMale.probability };
+}
+
 /** Human's mapping: <= 0.5 female, margin = 2 * |p - 0.5| capped at 0.99. */
 export function genderFromProbability(probability: number): FaceGender {
   const margin = Math.min(0.99, Math.trunc(200 * Math.abs(probability - 0.5)) / 100);
-  return { gender: probability <= 0.5 ? 'female' : 'male', margin };
+  return { gender: probability <= 0.5 ? 'female' : 'male', margin, probability };
 }
