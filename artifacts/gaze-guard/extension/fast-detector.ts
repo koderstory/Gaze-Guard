@@ -475,6 +475,9 @@ async function scoreFaces(bitmap: ImageBitmap, faces: YunetFace[], width: number
   const scaleX = width / bitmap.width, scaleY = height / bitmap.height;
   const scored: ScoredFace[] = [];
   for (const face of faces) {
+    // YuNet returns specks on busy textures (measured 7x9 and 8x9 px in a crowded photo). Verified faces skip the
+    // grid-space size gate, so they are gated here in natural pixels instead; a real face is far larger.
+    if (face.width < MIN_FACE_PIXELS || face.height < MIN_FACE_PIXELS) continue;
     const gender = await voteGender(bitmap, face);
     scored.push({
       // verified: YuNet already applied the score gate in natural pixels, so the grid-space size check is moot.
@@ -487,6 +490,9 @@ async function scoreFaces(bitmap: ImageBitmap, faces: YunetFace[], width: number
   }
   return scored;
 }
+
+/** Below this a YuNet box is texture noise, not a face. Measured: noise lands at 7-9 px, real faces at 60+. */
+const MIN_FACE_PIXELS = 24;
 
 /**
  * Nothing at full size means the faces are small — people crouched on a court, a distant crowd. Each quadrant
@@ -515,7 +521,9 @@ async function gridFaces(bitmap: ImageBitmap): Promise<YunetFace[]> {
 
 async function yunetScoredFaces(bitmap: ImageBitmap, width: number, height: number): Promise<ScoredFace[]> {
   const detected = await yunetFaces(bitmap);
-  // Short or square photos never reach the wide-image tiles, so small faces there are only found this way.
-  const faces = detected.length || bitmap.width < 640 ? detected : await gridFaces(bitmap);
+  // Gate before deciding to retry: a pass that only found specks counts as finding nothing, otherwise the
+  // quadrant pass never runs and the real faces stay unseen. Short or square photos never reach the wide tiles.
+  const usable = detected.filter(face => face.width >= MIN_FACE_PIXELS && face.height >= MIN_FACE_PIXELS);
+  const faces = usable.length || bitmap.width < 640 ? usable : await gridFaces(bitmap);
   return scoreFaces(bitmap, faces, width, height);
 }
