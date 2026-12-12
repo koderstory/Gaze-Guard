@@ -34,7 +34,7 @@ audited against the source it came from.
 
 ## What this version does
 - Finds images, still video posters and many single CSS background images.
-- Covers pending images by default, then runs bundled BlazeFace, MoveNet MultiPose and Oarriaga appearance models locally.
+- Covers pending images by default, then runs bundled YuNet (face detection), the Oarriaga appearance classifier (gender) and MoveNet MultiPose (body fallback) locally.
 - Uses a visible face's appearance estimate to select a body. It does not establish gender identity or infer age.
 - Covers clothing and the body, not just skin. Padded rectangular body regions leave each detected face/head rectangle visible.
 - Retains the union of all body masks so one head opening cannot erase another person's mask.
@@ -61,12 +61,14 @@ See PRIVACY.md. Broad HTTP/HTTPS host permissions are needed to discover media a
 In the project: `pnpm --filter @workspace/gaze-guard run extension:build`.
 The script downloads pinned model assets for the package, bundles JavaScript locally, validates model shards, and generates the ZIP in the companion site's download folder. No model downloads are required at extension runtime.
 
-Models use TensorFlow.js through Human rather than ONNX: this allows a small standalone appearance classifier without running age, emotion or identity models. Runtime uses WebGL with CPU fallback. The model loading / inference document is outside the visited page; expensive inference does not run in the website's main thread.
+Face detection is YuNet, a 230 KB ONNX model run by onnxruntime-web inside the extension package. Gender is the appearance classifier run directly on each detected face through TensorFlow.js, so it no longer depends on a detector in front of it. The body fallback uses MoveNet through Human. Runtime uses WASM with WebGL and CPU fallback. The model loading / inference document is outside the visited page; expensive inference does not run in the website's main thread.
 
 ## Credits
 - Human 3.3.6: Vladimir Mandic, MIT; https://github.com/vladmandic/human
 - Human model conversions: MIT repository license and original model licenses; https://github.com/vladmandic/human-models
 - BlazeFace and MoveNet: Google / TensorFlow / MediaPipe, Apache-2.0
+- YuNet: Shiqi Yu, MIT; https://github.com/opencv/opencv_zoo
+- onnxruntime-web: Microsoft, MIT; https://github.com/microsoft/onnxruntime
 - Appearance classifier: Octavio Arriaga, MIT; https://github.com/oarriaga/face_classification
 - TensorFlow.js: Google, Apache-2.0
 

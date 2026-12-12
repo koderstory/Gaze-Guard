@@ -28,6 +28,9 @@ async function download(url, destination) {
 await Promise.all(['blazeface.json', 'blazeface.bin', 'faceres.json', 'faceres.bin'].map(file => cp(path.join(human, 'models', file), path.join(models, file))));
 await Promise.all(['movenet-multipose.json', 'movenet-multipose.bin']
   .map(file => download(`${base}/models/${file}`, path.join(models, file))));
+// YuNet: 230 KB face detector with far better small-face recall than the blazeface bundled with Human.
+await download('https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx',
+  path.join(models, 'yunet.onnx'));
 await Promise.all(['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm', 'tfjs-backend-wasm-threaded-simd.wasm']
   .map(file => download(`${wasmBase}/${file}`, path.join(wasmDir, file))));
 // Validate local graph files and every referenced shard before packaging.
@@ -43,6 +46,11 @@ await download('https://raw.githubusercontent.com/oarriaga/face_classification/m
   path.join(output, 'licenses/Appearance-Model-MIT.txt'));
 await download('https://raw.githubusercontent.com/tensorflow/tfjs-models/master/LICENSE',
   path.join(output, 'licenses/TensorFlow-Models-Apache-2.0.txt'));
+
+await download('https://raw.githubusercontent.com/opencv/opencv_zoo/main/LICENSE',
+  path.join(output, 'licenses/OpenCV-Zoo-MIT.txt'));
+await download('https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE',
+  path.join(output, 'licenses/ONNXRuntime-MIT.txt'));
 
 await build({
   entryPoints: {
@@ -60,6 +68,12 @@ for (const file of ['manifest.json', 'content.css', 'offscreen.html', 'popup.htm
 await cp(path.join(root, 'EXTENSION-README.md'), path.join(output, 'README.md'));
 await cp(path.join(root, 'PRIVACY.md'), path.join(output, 'PRIVACY.md'));
 await cp(models, path.join(output, 'models'), { recursive: true });
+// onnxruntime-web ships its own wasm and glue, so it is copied as a plain script instead of being bundled.
+const ortDist = path.join(root, 'node_modules/onnxruntime-web/dist');
+await mkdir(path.join(output, 'ort'), { recursive: true });
+await cp(path.join(ortDist, 'ort.min.js'), path.join(output, 'ort/ort.min.js'));
+for (const file of ['ort-wasm-simd.wasm', 'ort-wasm.wasm'])
+  await cp(path.join(ortDist, file), path.join(output, 'ort', file));
 await cp(wasmDir, path.join(output, 'wasm'), { recursive: true });
 
 // Reproducible PNG icons without a system imaging dependency.

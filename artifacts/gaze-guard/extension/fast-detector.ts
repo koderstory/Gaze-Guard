@@ -6,6 +6,8 @@ import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/share
 import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
+import { startYunet, yunetFaces, yunetReady } from './yunet';
+import { asFaceresRuntime, faceGender, faceresReady, startFaceres } from './faceres';
 
 export interface FastDetectResult {
   classification: ImageClassification;
@@ -78,6 +80,17 @@ export function preloadFastModels(modelBase: string, wasmBase: string): Promise<
       await withTimeout(instance.init(), 4500, 'cpu init');
     }
     await withTimeout(instance.load(), 10000, 'model load');
+    // YuNet is the face detector; Human stays for faceres gender on the crop. If the ONNX runtime cannot start,
+    // detection falls back to the Human detector rather than failing.
+    try {
+      await withTimeout(startYunet(chrome.runtime.getURL('models/yunet.onnx'), chrome.runtime.getURL('ort/')),
+        20000, 'yunet load');
+    } catch { /* keep the Human detector */ }
+    try {
+      // faceres alone, without Human's detector: the classifier is deterministic, the detector is not.
+      await withTimeout(startFaceres(asFaceresRuntime(instance.tf as object),
+        chrome.runtime.getURL('models/faceres.json')), 15000, 'faceres load');
+    } catch { /* fall back to Human for gender */ }
   })().catch(err => {
     loading = undefined;
     throw err;
@@ -156,6 +169,10 @@ async function runDetect(
     ctx.drawImage(bitmap, 0, 0, width, height);
 
     const backend = instance.tf.getBackend() || 'unknown';
+    if (yunetReady()) {
+      const yunet = await yunetScoredFaces(bitmap, width, height);
+      if (yunet.length) return summary(yunet, width, height, femaleMargin, backend, start);
+    }
     const upright = await instance.detect(canvas);
     // Profile and strongly rotated faces are missed by the upright pass. Retry once rotated, but only when the
     // upright pass found nothing at all, so ordinary images keep their latency and a clean image stays cheap.
@@ -204,46 +221,7 @@ async function runDetect(
       };
     }
 
-    const heads: Array<{ head: Region; margin: number }> = [];
-    let femaleCount = 0;
-    let maleCount = 0;
-    let bestFemale = 0;
-    let bestMale = 0;
-    let validFaces = 0;
-    for (const face of faces) {
-      const [, , w, h] = face.box;
-      // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
-      if (!face.verified && ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16)) continue;
-      validFaces++;
-      // faceres genderScore is a 0..1 margin from 50/50; convert to a probability for the badge.
-      const margin = Number(face.genderScore) || 0;
-      const probability = 0.5 + margin / 2;
-      if (face.gender === 'female') {
-        bestFemale = Math.max(bestFemale, probability);
-        if (margin >= femaleMargin) {
-          femaleCount++;
-          heads.push({ head: clampRegion({ x: face.box[0], y: face.box[1], width: w, height: h }, width, height), margin });
-        }
-      } else if (face.gender === 'male') {
-        bestMale = Math.max(bestMale, probability);
-        if (margin >= MALE_MIN_MARGIN) maleCount++;
-      }
-    }
-
-    const classification = classifyCounts(femaleCount, maleCount, validFaces);
-    const rawScore = bestScore(classification, bestFemale, bestMale);
-
-    return {
-      classification,
-      keepBlurred: femaleCount > 0,
-      faces: validFaces,
-      femaleCount,
-      maleCount,
-      regions: bodyRegions(heads, femaleMargin, width, height),
-      score: Math.round(rawScore * 100),
-      backend,
-      elapsedMs: Math.max(1, Math.round(performance.now() - start)),
-    };
+    return summary(faces, width, height, femaleMargin, backend, start);
   } finally {
     bitmap.close();
   }
@@ -381,4 +359,120 @@ function bodyRegions(heads: Array<{ head: Region; margin: number }>, confidence:
   });
   return protectionRegions(people, confidence, width, height)
     .map(r => ({ x: r.x / width, y: r.y / height, width: r.width / width, height: r.height / height }));
+}
+
+/** Turn scored faces into the response shape, with one protection region per covered woman. */
+function summary(
+  faces: ScoredFace[],
+  width: number,
+  height: number,
+  femaleMargin: number,
+  backend: string,
+  start: number,
+): FastDetectResult {
+  const heads: Array<{ head: Region; margin: number }> = [];
+  let femaleCount = 0;
+  let maleCount = 0;
+  let bestFemale = 0;
+  let bestMale = 0;
+  let validFaces = 0;
+  for (const face of faces) {
+    const [, , w, h] = face.box;
+    // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
+    if (!face.verified && ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16)) continue;
+    validFaces++;
+    // faceres genderScore is a 0..1 margin from 50/50; convert to a probability for the badge.
+    const margin = Number(face.genderScore) || 0;
+    const probability = 0.5 + margin / 2;
+    if (face.gender === 'female') {
+      bestFemale = Math.max(bestFemale, probability);
+      if (margin >= femaleMargin) {
+        femaleCount++;
+        heads.push({ head: clampRegion({ x: face.box[0], y: face.box[1], width: w, height: h }, width, height), margin });
+      }
+    } else if (face.gender === 'male') {
+      bestMale = Math.max(bestMale, probability);
+      if (margin >= MALE_MIN_MARGIN) maleCount++;
+    }
+  }
+
+  const classification = classifyCounts(femaleCount, maleCount, validFaces);
+  const rawScore = bestScore(classification, bestFemale, bestMale);
+
+  return {
+    classification,
+    keepBlurred: femaleCount > 0,
+    faces: validFaces,
+    femaleCount,
+    maleCount,
+    regions: bodyRegions(heads, femaleMargin, width, height),
+    score: Math.round(rawScore * 100),
+    backend,
+    elapsedMs: Math.max(1, Math.round(performance.now() - start)),
+  };
+
+  return {
+    classification,
+    keepBlurred: femaleCount > 0,
+    faces: validFaces,
+    femaleCount,
+    maleCount,
+    regions: bodyRegions(heads, femaleMargin, width, height),
+    score: Math.round(rawScore * 100),
+    backend,
+    elapsedMs: Math.max(1, Math.round(performance.now() - start)),
+  };
+}
+
+const FACE_CROP = 224;
+
+/** Human-based gender for one crop, used only when faceres could not be loaded. */
+async function humanGender(crop: HTMLCanvasElement): Promise<{ gender: 'male' | 'female'; margin: number } | null> {
+  const result = await instance!.detect(crop);
+  const best = (result.face ?? [])
+    .filter(item => (item.boxScore ?? item.score ?? 0) >= MIN_FACE_SCORE)
+    .sort((a, b) => (b.boxScore ?? b.score ?? 0) - (a.boxScore ?? a.score ?? 0))[0];
+  const margin = Number(best?.genderScore) || 0;
+  if (!best || (best.gender !== 'female' && best.gender !== 'male')) return null;
+  return { gender: best.gender, margin };
+}
+let faceCanvas: HTMLCanvasElement | undefined;
+
+/**
+ * YuNet locates the faces, faceres still decides gender on a crop of each one. Grouping detection and gender
+ * this way keeps the cover decision in one place and avoids the small-face misses of the old detector.
+ */
+async function yunetScoredFaces(bitmap: ImageBitmap, width: number, height: number): Promise<ScoredFace[]> {
+  const detected = await yunetFaces(bitmap);
+  if (!detected.length) return [];
+  faceCanvas ??= document.createElement('canvas');
+  faceCanvas.width = FACE_CROP;
+  faceCanvas.height = FACE_CROP;
+  const ctx = faceCanvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  const scaleX = width / bitmap.width, scaleY = height / bitmap.height;
+  const scored: ScoredFace[] = [];
+  for (const face of detected) {
+    // Square crop around the head: faceres was trained on whole faces with a little context.
+    const side = Math.max(face.width, face.height) * 2;
+    const sx = Math.max(0, Math.round(face.x + face.width / 2 - side / 2));
+    const sy = Math.max(0, Math.round(face.y + face.height / 2 - side / 2));
+    const sw = Math.min(bitmap.width - sx, Math.round(side));
+    const sh = Math.min(bitmap.height - sy, Math.round(side));
+    if (sw < 8 || sh < 8) continue;
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, FACE_CROP, FACE_CROP);
+    const gender = faceresReady()
+      ? await faceGender(faceCanvas)
+      // faceres unavailable: fall back to Human on the same crop rather than reporting no gender at all.
+      : await humanGender(faceCanvas);
+    scored.push({
+      // verified: YuNet already applied the score gate in natural pixels, so the grid-space size check is moot.
+      box: [face.x * scaleX, face.y * scaleY, face.width * scaleX, face.height * scaleY],
+      verified: true,
+      boxScore: face.score,
+      gender: gender?.gender,
+      genderScore: gender?.margin,
+    });
+  }
+  return scored;
 }
