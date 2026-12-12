@@ -97,15 +97,32 @@ export function fastDetectBlob(
   return task;
 }
 
+// A face needs roughly 30 px to be seen, and a 384 px pass over a wide banner leaves about 10. Wide images are
+// therefore decoded large enough for a horizontal tile pass, which is what recovers small people in hero shots.
+const WIDE_ASPECT = 1.8;
+// Tiles run larger than the whole-image pass: a face in a hero banner needs the extra pixels.
+const TILE_DIM = MAX_DIM;
+const MAX_TILES = 3;
+
+function tileCount(width: number, height: number): number {
+  if (!width || !height || width < 900) return 0;
+  const aspect = width / height;
+  if (aspect < WIDE_ASPECT) return 0;
+  // Enough tiles that each one is roughly portrait: a 3350 px panorama split three ways is still 1117 px wide,
+  // which leaves a face at 20 px and defeats the purpose.
+  // Every extra tile is another full inference in a serialised queue, so three is the latency ceiling.
+  return Math.min(MAX_TILES, Math.max(2, Math.round(aspect * 1.5)));
+}
+
 // Decode straight to the size the model needs instead of decoding a full-resolution original first.
-function resizeHint(natural?: { width: number; height: number }): ImageBitmapOptions | undefined {
+function resizeHint(natural?: { width: number; height: number }, budget = MAX_DIM): ImageBitmapOptions | undefined {
   if (!natural?.width || !natural.height) return undefined;
-  const scale = Math.min(1, MAX_DIM / Math.max(natural.width, natural.height));
+  const scale = Math.min(1, budget / Math.max(natural.width, natural.height));
   if (scale === 1) return undefined;
   return {
     resizeWidth: Math.max(1, Math.round(natural.width * scale)),
     resizeHeight: Math.max(1, Math.round(natural.height * scale)),
-    resizeQuality: 'low',
+    resizeQuality: 'high',
   };
 }
 
@@ -121,7 +138,10 @@ async function runDetect(
   if (!instance) throw new Error('Detector unavailable');
   const femaleMargin = marginForConfidence(settings.confidence, FEMALE_MIN_MARGIN);
 
-  const bitmap = await createImageBitmap(blob, resizeHint(natural));
+  // Always decode near the natural size. Decoding straight to 384 px at low quality lost the faces this detector
+  // is graded on, and whether the async natural-size probe had resolved decided the verdict: same image, two
+  // answers. 4096 px bounds the bitmap at ~64 MB.
+  const bitmap = await createImageBitmap(blob, resizeHint(natural, 4096));
   try {
     // Keep the original aspect ratio: squashing portrait Shorts thumbnails distorts faces.
     const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height));
@@ -143,7 +163,14 @@ async function runDetect(
     const detected = upright.face.length ? upright : await instance.detect(canvas, { face: { detector: { rotation: true } } });
     if (detected.error) throw new Error(String(detected.error));
 
-    if (!detected.face.length && performance.now() - start < SECOND_STAGE_BUDGET_MS) {
+    // Small people in wide photos: each tile gets the full 384 px, so a face keeps enough pixels to be seen.
+    // A weak whole-image detection ("something roundish") must not block the tile pass, so gate on usable faces.
+    const usable = detected.face.some(face => isUsable(face.boxScore ?? face.score ?? 0, face.box[2], face.box[3]));
+    const faces: ScoredFace[] = usable || performance.now() - start >= SECOND_STAGE_BUDGET_MS
+      ? detected.face
+      : await classifyWideTiles(bitmap, tileCount(bitmap.width, bitmap.height), femaleMargin, width, height);
+
+    if (!faces.length && performance.now() - start < SECOND_STAGE_BUDGET_MS) {
       // Second stage: no face means a back view, an occluded head or a torso-only crop. MoveNet finds the body,
       // the pose head area is cropped and classified at full crop resolution, so no threshold is lowered.
       // Skipped when the first pass was already slow: the content script gives up at 10 s and a cover that
@@ -183,10 +210,10 @@ async function runDetect(
     let bestFemale = 0;
     let bestMale = 0;
     let validFaces = 0;
-    for (const face of detected.face) {
+    for (const face of faces) {
       const [, , w, h] = face.box;
       // Reject weak or tiny detections: round objects (balls, marbles, logos) score low on BlazeFace.
-      if ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16) continue;
+      if (!face.verified && ((face.boxScore ?? face.score ?? 0) < MIN_FACE_SCORE || w < 16 || h < 16)) continue;
       validFaces++;
       // faceres genderScore is a 0..1 margin from 50/50; convert to a probability for the badge.
       const margin = Number(face.genderScore) || 0;
@@ -222,6 +249,11 @@ async function runDetect(
   }
 }
 
+/** Weak or tiny detections are noise: round objects (balls, marbles, logos) score low on BlazeFace. */
+function isUsable(score: number, width: number, height: number): boolean {
+  return score >= MIN_FACE_SCORE && width >= 16 && height >= 16;
+}
+
 function classifyCounts(femaleCount: number, maleCount: number, validFaces: number): ImageClassification {
   if (femaleCount > 0) return 'female_inside';
   if (maleCount > 0) return 'male_inside';
@@ -232,6 +264,56 @@ function bestScore(classification: ImageClassification, bestFemale: number, best
   if (classification === 'female_inside') return bestFemale;
   if (classification === 'male_inside') return bestMale;
   return Math.max(bestFemale, bestMale);
+}
+
+type ScoredFace = { box: [number, number, number, number]; score?: number; boxScore?: number;
+  gender?: string; genderScore?: number;
+  /** Tile faces already passed the score and size gate in tile pixels; the grid-space box is smaller. */
+  verified?: boolean };
+
+/**
+ * Run the face stage over horizontal tiles of a wide image and map the boxes back into the analysis grid.
+ * Stops at the first tile that yields a usable face: the badge only needs one woman, and scans are timed.
+ */
+async function classifyWideTiles(
+  bitmap: ImageBitmap,
+  tiles: number,
+  femaleMargin: number,
+  width: number,
+  height: number,
+): Promise<ScoredFace[]> {
+  if (!tiles) return [];
+  const tileWidth = bitmap.width / tiles;
+  const scale = Math.min(1, TILE_DIM / Math.max(tileWidth, bitmap.height));
+  const tileCanvas = document.createElement('canvas');
+  tileCanvas.width = Math.max(1, Math.round(tileWidth * scale));
+  tileCanvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = tileCanvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  const found: ScoredFace[] = [];
+  const deadline = performance.now() + SECOND_STAGE_BUDGET_MS;
+  for (let i = 0; i < tiles; i++) {
+    if (performance.now() > deadline) break;
+    ctx.drawImage(bitmap, i * tileWidth, 0, tileWidth, bitmap.height,
+      0, 0, tileCanvas.width, tileCanvas.height);
+    const result = await instance!.detect(tileCanvas);
+    if (result.error) throw new Error(String(result.error));
+    const usable = (result.face ?? []).filter(face =>
+      isUsable(face.boxScore ?? face.score ?? 0, face.box[2], face.box[3]));
+    for (const face of usable) {
+      // Tile canvas pixels -> analysis grid pixels, so the region maths downstream is unchanged.
+      const mx = width / bitmap.width / scale, my = height / bitmap.height / scale;
+      const mapX = (x: number) => (i * tileWidth + x / scale) * (width / bitmap.width);
+      const mapY = (y: number) => y / scale * (height / bitmap.height);
+      found.push({
+        box: [mapX(face.box[0]), mapY(face.box[1]), face.box[2] * mx, face.box[3] * my],
+        boxScore: face.boxScore, score: face.score, gender: face.gender, genderScore: face.genderScore,
+        verified: true,
+      });
+    }
+    if (found.some(face => face.gender === 'female' && (Number(face.genderScore) || 0) >= femaleMargin)) break;
+  }
+  return found;
 }
 
 // Leave room for one more pass inside the content script's 10 s budget.
