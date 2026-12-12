@@ -22,7 +22,10 @@ type ExtensionApi = {
     Reason: { BLOBS: string; WORKERS: string };
     createDocument(options: { url: string; reasons: string[]; justification: string }): Promise<void>;
   };
-  storage: { session: { set(items: Record<string, unknown>): Promise<void> } };
+  storage: { session: {
+    set(items: Record<string, unknown>): Promise<void>;
+    get(key: string): Promise<Record<string, { state?: string } | undefined>>;
+  } };
   commands: { onCommand: { addListener(listener: (command: string) => void): void } };
   contextMenus: {
     removeAll(callback?: () => void): void;
@@ -46,6 +49,10 @@ let creating: Promise<void> | undefined;
 const badged = new Set<number>();
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] });
+  // Never leave the popup with nothing to show while a reused document reports its own state.
+  const stored = await chrome.storage.session.get('detectorHealth')
+    .catch((): Record<string, { state?: string } | undefined> => ({}));
+  if (!stored?.detectorHealth) void chrome.storage.session.set({ detectorHealth: { state: 'loading' } }).catch(() => {});
   if (contexts.length) return;
   if (!creating) creating = chrome.offscreen.createDocument({
     url: 'offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS, chrome.offscreen.Reason.WORKERS],
@@ -92,6 +99,11 @@ function sendToOffscreen(payload: ImageRequest & { target: 'offscreen' }): Promi
 
 chrome.runtime.onMessage.addListener((message: ExtensionRequest & { target?: string }, sender, respond) => {
   if (message.target === 'offscreen') return false;
+  // The offscreen detector cannot reach chrome.storage in current Chrome, so it reports health here.
+  if (message.type === 'health') {
+    if (sender.id === chrome.runtime.id) void chrome.storage.session.set({ detectorHealth: message.health }).catch(() => {});
+    return false;
+  }
   if (message.type === 'counters') {
     const tabId = sender.tab?.id;
     if (sender.id === chrome.runtime.id && tabId !== undefined) {

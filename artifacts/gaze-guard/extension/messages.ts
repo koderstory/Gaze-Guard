@@ -42,4 +42,9 @@ export interface CountersRequest {
   counts: PageCounts;
 }
 
-export type ExtensionRequest = ImageRequest | CountersRequest;
+export interface HealthReport {
+  type: 'health';
+  health: import('../src/shared/health').DetectorHealth;
+}
+
+export type ExtensionRequest = ImageRequest | CountersRequest | HealthReport;
