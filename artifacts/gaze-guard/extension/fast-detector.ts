@@ -253,7 +253,8 @@ async function classifyPosedHeads(
   for (const body of bodies) {
     if (seen >= MAX_POSE_BODIES) break;
     const points: PosePoint[] = (body.keypoints ?? []).map(keypoint => ({
-      part: keypoint.part, x: keypoint.position[0], y: keypoint.position[1], score: keypoint.score,
+      // position is already in canvas pixels; poseHeadBox expects 0-1 and multiplied the box out of frame.
+      part: keypoint.part, x: keypoint.positionRaw[0], y: keypoint.positionRaw[1], score: keypoint.score,
     }));
     const head = poseHeadBox(points, width, height);
     // Headless or cropped at the neck: no appearance estimate, so the approved scope leaves it visible.
