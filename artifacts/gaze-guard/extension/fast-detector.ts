@@ -2,6 +2,7 @@
 import Human from '@vladmandic/human';
 import type { BodyResult } from '@vladmandic/human';
 import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/shared/geometry';
+import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds';
 import { fastModelConfig } from '../src/shared/model-config';
 import { marginForConfidence, type ProtectionSettings } from '../src/shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
@@ -20,10 +21,6 @@ export interface FastDetectResult {
 }
 
 const MAX_DIM = 384;
-const MIN_FACE_SCORE = 0.6;
-// Tuned on user-reported YouTube samples (see tools/eval-fast.mjs); females scored margins 0.25-0.92.
-const FEMALE_MIN_MARGIN = 0.15;
-const MALE_MIN_MARGIN = 0.02;
 let instance: Human | undefined;
 
 /** Backend the live detector settled on, or undefined when models have not loaded. */

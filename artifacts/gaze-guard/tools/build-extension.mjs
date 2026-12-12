@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { zipSync, strToU8, zlibSync } from 'fflate';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, cp, readdir, access } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, cp, readdir, access, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,8 @@ const revision = 'bc66dc53bac03c96d35a7e6daaf717e72f3985f5';
 const base = `https://raw.githubusercontent.com/vladmandic/human-models/${revision}`;
 const wasmBase = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist';
 await mkdir(models, { recursive: true });
+// The 64px grayscale classifier is retired (faceres replaced it); drop it from the cache so no build ships it.
+await Promise.all(['gender.json', 'gender.bin'].map(file => rm(path.join(models, file), { force: true })));
 await mkdir(wasmDir, { recursive: true });
 await mkdir(output, { recursive: true });
 
@@ -24,12 +26,12 @@ async function download(url, destination) {
   await writeFile(destination, Buffer.from(await response.arrayBuffer()));
 }
 await Promise.all(['blazeface.json', 'blazeface.bin', 'faceres.json', 'faceres.bin'].map(file => cp(path.join(human, 'models', file), path.join(models, file))));
-await Promise.all(['gender.json', 'gender.bin', 'movenet-multipose.json', 'movenet-multipose.bin']
+await Promise.all(['movenet-multipose.json', 'movenet-multipose.bin']
   .map(file => download(`${base}/models/${file}`, path.join(models, file))));
 await Promise.all(['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm', 'tfjs-backend-wasm-threaded-simd.wasm']
   .map(file => download(`${wasmBase}/${file}`, path.join(wasmDir, file))));
 // Validate local graph files and every referenced shard before packaging.
-for (const name of ['blazeface', 'faceres', 'gender', 'movenet-multipose']) {
+for (const name of ['blazeface', 'faceres', 'movenet-multipose']) {
   const graph = JSON.parse(await readFile(path.join(models, `${name}.json`), 'utf8'));
   if (graph.format !== 'graph-model') throw new Error(`Invalid model: ${name}`);
   for (const group of graph.weightsManifest) for (const file of group.paths) await access(path.join(models, file));

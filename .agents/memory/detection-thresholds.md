@@ -27,3 +27,13 @@ rotated passes return zero faces, and only while the elapsed time is under `SECO
 timings. Measured on the CPU backend it is 5–11 s per image, so on a slow device the budget skips it by
 design. Never lower `MIN_FACE_SCORE` to compensate: measure first, and record the sample that motivated
 the change.
+
+## The eval harness must score with the shipped classifier
+
+**Why:** `tools/eval-fast.mjs` kept its own `gender.json` pass after the extension moved to `faceres`, so a
+threshold decision measured there judged a model the extension no longer runs — the same trap GG-03 closed
+for the lab.
+
+**How to apply:** the harness now prints `face.gender` / `face.genderScore` from `faceres` and applies
+`src/shared/detection-thresholds.ts` (shared with `fast-detector.ts`, so the numbers cannot drift). The
+retired `gender.json`/`gender.bin` are deleted from the build cache, so no build ships them.
