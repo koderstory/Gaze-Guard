@@ -1,5 +1,6 @@
 import jpeg from 'jpeg-js';
 import { readFile } from 'node:fs/promises';
+import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/shared/detection-thresholds.ts';
 
 // Offline harness that mirrors extension/fast-detector.ts on the CPU backend so
 // classification changes can be checked against real thumbnails before shipping.
@@ -27,7 +28,6 @@ const human = new Human({
 });
 await human.init();
 await human.load();
-const gender = await human.tf.loadGraphModel(`${base}gender.json`);
 const { tf } = human;
 
 console.log(`settings rotation=${rotation} maxFaces=${maxDetected} minScore=${minConfidence} maxDim=${maxDim}`);
@@ -42,25 +42,22 @@ for (const item of cases) {
   let det = await human.detect(input);
   if (twoPass && !det.face.length) det = await human.detect(input, { face: { detector: { rotation: true } } });
   const ms = Math.round(performance.now() - t0);
+  // faceres is the shipped classifier, so its own gender and margin are reported instead of a separate
+  // gender.json pass: tuning here now measures the model the extension actually runs.
   const faces = [];
+  let female = 0, male = 0, bestFemale = 0, bestMale = 0;
   for (const face of det.face) {
     const [x, y, w, h] = face.box;
-    const out = {};
-    for (const [name, pad] of [['tight', 0], ['pad25', 0.25]]) {
-      const px = w * pad * 0.88, py = h * pad;
-      const x0 = Math.max(0, x - px), y0 = Math.max(0, y - py * 1.15);
-      const x1 = Math.min(W, x + w + px), y1 = Math.min(H, y + h + py);
-      const crop = tf.tidy(() => {
-        const n = tf.expandDims(tf.div(input, 255), 0);
-        const r = tf.image.cropAndResize(n, [[y0 / H, x0 / W, y1 / H, x1 / W]], [0], [64, 64]);
-        return tf.mul(tf.sub(tf.sum(tf.mul(r, tf.tensor1d([.2989, .587, .114])), 3, true), .5), 2);
-      });
-      const pred = gender.execute(crop);
-      out[name] = +(await pred.data())[0].toFixed(2);
-      tf.dispose([crop, pred]);
-    }
-    faces.push({ faceres: `${face.gender}:${(face.genderScore ?? 0).toFixed(2)}`, score: +face.boxScore.toFixed(2), size: `${Math.round(w)}x${Math.round(h)}`, female: out });
+    const score = face.boxScore ?? face.score ?? 0;
+    if (score < MIN_FACE_SCORE || w < 16 || h < 16) continue;
+    const margin = Number(face.genderScore) || 0;
+    const probability = 0.5 + margin / 2;
+    if (face.gender === 'female' && margin >= FEMALE_MIN_MARGIN) { female++; bestFemale = Math.max(bestFemale, probability); }
+    else if (face.gender === 'male' && margin >= MALE_MIN_MARGIN) { male++; bestMale = Math.max(bestMale, probability); }
+    faces.push({ box: [x, y, w, h].map(Math.round), score: +score.toFixed(2), gender: face.gender,
+      margin: +margin.toFixed(2), probability: +probability.toFixed(2) });
   }
-  console.log(label, ms + 'ms', JSON.stringify(faces));
+  const classification = female ? 'female_inside' : male ? 'male_inside' : faces.length ? 'uncertain' : 'no_human';
+  console.log(label, ms + 'ms', classification, `female=${female}`, `male=${male}`, JSON.stringify(faces));
   tf.dispose(input);
 }
