@@ -4,6 +4,7 @@ A Chrome extension and companion image lab for private, on-device body blurring.
 
 ## Run & Operate
 
+- In Replit, start the managed `artifacts/gaze-guard: web` workflow to run the companion website. It builds the extension package before starting Vite; the API server and database are not required.
 - `pnpm dev` — default root-level launch command for the Gaze Guard companion website; uses `PORT` and `BASE_PATH` when supplied, otherwise port `5173` and `/`.
 - `pnpm --filter @workspace/gaze-guard run dev` — companion website (use its managed workflow)
 - `pnpm --filter @workspace/gaze-guard run extension:build` — build Chrome-loadable folder and ZIP
