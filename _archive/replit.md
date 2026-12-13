@@ -53,7 +53,7 @@ See `.agents/memory/protection-scope.md` for the user's approved filtering and r
 - Runtime, model shards and license files must remain bundled in the extension; no runtime CDN.
 - Generated downloads, model copies and build output are ignored by Git. `predev` and `build` reconstruct them.
 - The model smoke test uses a non-explicit generated illustration; it is not an accuracy benchmark or an installed-Chrome test.
-- Building the Vite app from the shell requires its artifact `PORT` and `BASE_PATH`; typechecking does not.
+- Vite app configs default `PORT` to `5173` and `BASE_PATH` to `/` when unset; override them in environments that supply their own values.
 
 ## Pointers
 
