@@ -64,7 +64,7 @@ async function ensureOffscreen() {
 chrome.runtime.onInstalled.addListener(async details => {
   // Recreated on every update as well as install, so the id never has to be migrated by hand.
   chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
-    id: 'gg-cover-image', title: 'Gaze Guard: cover this image', contexts: ['image'],
+    id: 'gg-cover-image', title: 'Haya Lens: cover this image', contexts: ['image'],
   }));
   if (details.reason === 'install') await chrome.runtime.openOptionsPage();
 });

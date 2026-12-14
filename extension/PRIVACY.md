@@ -1,8 +1,8 @@
-# Gaze Guard privacy notice
+# Haya Lens privacy notice
 
 The extension runs image analysis on the user's own device. There is no cloud AI endpoint, analytics service, account, advertising tracker, face-recognition database or browsing-history collection.
 
-**Network requests:** To analyze a website's image, Gaze Guard may fetch its original image URL from that website or image CDN using Chrome host permissions. Fetches omit credentials and the referrer and reject redirects. Such requests still disclose the network information inherent in any image request, such as an IP address, to that original server. Packaged models and runtime code are loaded locally, without a runtime CDN.
+**Network requests:** To analyze a website's image, Haya Lens may fetch its original image URL from that website or image CDN using Chrome host permissions. Fetches omit credentials and the referrer and reject redirects. Such requests still disclose the network information inherent in any image request, such as an IP address, to that original server. Packaged models and runtime code are loaded locally, without a runtime CDN.
 
 **Local storage:** Configuration and website exceptions are persisted through Chrome extension storage. Chrome sync storage is used when the profile has it, so the same settings follow the user to another signed-in profile; local storage is the fallback when sync is unavailable. Website exceptions necessarily contain the hostnames the user enters. The companion website stores its independent settings in that website's localStorage. Neither keeps image bytes, appearance results, face crops or browsing logs in persistent storage.
 

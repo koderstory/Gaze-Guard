@@ -163,8 +163,8 @@ async function runDetect(
     canvas ??= document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    // No willReadFrequently: these pixels are only drawn and handed to the model, never read back.
-    const ctx = canvas.getContext('2d');
+    // TensorFlow.js reads this canvas back with getImageData on every detect() call, so keep it CPU-backed.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Canvas unavailable');
     ctx.drawImage(bitmap, 0, 0, width, height);
 
@@ -266,7 +266,7 @@ async function classifyWideTiles(
   const tileCanvas = document.createElement('canvas');
   tileCanvas.width = Math.max(1, Math.round(tileWidth * scale));
   tileCanvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = tileCanvas.getContext('2d');
+  const ctx = tileCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas unavailable');
   const found: ScoredFace[] = [];
   const deadline = performance.now() + SECOND_STAGE_BUDGET_MS;
@@ -323,7 +323,7 @@ async function classifyPosedHeads(
     headCanvas ??= document.createElement('canvas');
     headCanvas.width = HEAD_CROP;
     headCanvas.height = HEAD_CROP;
-    const ctx = headCanvas.getContext('2d');
+    const ctx = headCanvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Canvas unavailable');
     ctx.drawImage(source, head.x, head.y, head.width, head.height, 0, 0, HEAD_CROP, HEAD_CROP);
     const result = await instance!.detect(headCanvas);
@@ -450,7 +450,7 @@ async function voteGender(bitmap: ImageBitmap, face: YunetFace): Promise<FaceGen
   faceCanvas ??= document.createElement('canvas');
   faceCanvas.width = FACE_CROP;
   faceCanvas.height = FACE_CROP;
-  const ctx = faceCanvas.getContext('2d');
+  const ctx = faceCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   const centreX = face.x + face.width / 2;
   const centreY = face.y + face.height / 2;

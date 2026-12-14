@@ -1,4 +1,6 @@
 /// <reference types="chrome" />
+// Must be the first import: it adjusts canvas contexts before Human creates its own.
+import './canvas-readback';
 import { fastBackend, fastDetectBlob, preloadFastModels } from './fast-detector';
 import { normalizeSettings } from './shared/settings';
 import type { DetectorHealth } from './shared/health';
@@ -48,7 +50,16 @@ function isSafeRemoteUrl(rawUrl: string): boolean {
   }
 }
 
+const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$/;
+
 async function imageBlob(source: string): Promise<Blob> {
+  // Inline page images are already in memory; decoding them here avoids a fetch the extension CSP blocks.
+  const inline = DATA_IMAGE.exec(source);
+  if (inline) {
+    const bytes = Uint8Array.from(atob(inline[2]), char => char.charCodeAt(0));
+    if (bytes.byteLength > MAX_BYTES) throw new Error('Image too large');
+    return new Blob([bytes], { type: `image/${inline[1]}` });
+  }
   const response = await fetch(source, { credentials: 'omit', redirect: 'follow',
     signal: AbortSignal.timeout(8000), cache: 'force-cache', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

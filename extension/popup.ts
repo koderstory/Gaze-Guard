@@ -76,7 +76,7 @@ $<HTMLInputElement>('import').onchange = async event => {
     const imported = parseSettingsExport(await file.text());
     await saveSettings(imported);
     settings = imported; render(); status('Imported and saved settings.');
-  } catch { status('That file is not a valid Gaze Guard settings export.'); }
+  } catch { status('That file is not a valid Haya Lens settings export.'); }
   input.value = '';
 };
 void loadSettings().then(value => { settings = value; render(); });
@@ -150,4 +150,5 @@ $('cover').onclick = () => {
   void sent?.catch(() => status('This page cannot be covered.'));
   status('Page covered. Click the page or press Escape to dismiss.');
 };
+$('version').textContent = `v${chrome.runtime.getManifest().version}`;
 void loadSite();

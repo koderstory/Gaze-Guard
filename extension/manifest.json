@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Haya Lens — Blur only images and thumbnails of women",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "A privacy-first Chrome extension that uses local AI to selectively blur only images and thumbnails of women. Helping Muslims guard their gaze and preserve their fast online during Ramadan",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "offscreen", "contextMenus"],

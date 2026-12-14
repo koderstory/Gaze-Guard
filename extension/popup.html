@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gaze Guard settings</title><link rel="stylesheet" href="popup.css"></head>
+<title>Haya Lens settings</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><img src="icons/48.png" width="36" height="36" alt=""><div><h1>Gaze Guard</h1><p>Private by design. Intentional by choice.</p></div><span class="version">v0.1</span></header>
+<header><img src="icons/48.png" width="36" height="36" alt=""><div><h1>Haya Lens</h1><p>Private by design. Intentional by choice.</p></div><span class="version" id="version"></span></header>
 <main>
 <section class="primary"><div><h2>Image protection</h2><p id="state">Loading settings…</p></div><label class="toggle"><input id="enabled" type="checkbox" aria-label="Enable image protection"><span></span></label></section>
 <section id="siteSection" class="site" hidden><p><strong id="siteHost"></strong> <span id="siteState"></span></p><select id="siteStyle" aria-label="Cover style on this site"><option value="">Site default style</option><option value="blur">Strong blur</option><option value="solid">Solid cover</option></select><button id="siteToggle" type="button">Pause on this site</button></section>

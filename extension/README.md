@@ -1,11 +1,11 @@
-# Gaze Guard — Chrome extension, early version
+# Haya Lens — Chrome extension, early version
 
 ## Install
 1. Download `release/haya-lens-extension.zip` (or use the unpacked `dist/` folder).
 2. Unzip it into a folder you will keep. The folder must directly contain `manifest.json`.
 3. Open `chrome://extensions` in desktop Google Chrome.
 4. Enable **Developer mode**, choose **Load unpacked**, and select that folder.
-5. Pin Gaze Guard from Chrome's extensions menu. Its settings open on first install.
+5. Pin Haya Lens from Chrome's extensions menu. Its settings open on first install.
 6. Optionally export settings from the companion website and import that JSON file in the extension.
 7. Reload pages that were open before installation.
 

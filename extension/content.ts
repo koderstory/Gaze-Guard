@@ -588,7 +588,7 @@ function coverPage() {
   const cover = document.createElement('div');
   cover.id = 'gg-cover';
   cover.setAttribute('role', 'presentation');
-  cover.textContent = 'Gaze Guard cover — click or press Escape to dismiss';
+  cover.textContent = 'Haya Lens cover — click or press Escape to dismiss';
   const dismiss = () => { cover.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
   cover.addEventListener('click', dismiss, { once: true });
