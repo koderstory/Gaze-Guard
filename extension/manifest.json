@@ -1,21 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "Gaze Guard — Private Image Protection",
+  "name": "Haya Lens — Blur only images and thumbnails of women",
   "version": "0.1.0",
-  "description": "Locally blur female-appearing bodies in still images and thumbnails, with heads left visible where possible.",
+  "description": "A privacy-first Chrome extension that uses local AI to selectively blur only images and thumbnails of women. Helping Muslims guard their gaze and preserve their fast online during Ramadan",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "offscreen", "contextMenus"],
   "commands": {
     "cover-page": {
       "suggested_key": { "default": "Alt+Shift+G" },
-      "description": "Cover the current page with Gaze Guard"
+      "description": "Cover the current page with Haya Lens"
     }
   },
   "host_permissions": ["http://*/*", "https://*/*"],
   "web_accessible_resources": [{ "resources": ["content.css"], "matches": ["http://*/*", "https://*/*"] }],
   "background": { "service_worker": "background.js" },
   "action": {
-    "default_title": "Gaze Guard",
+    "default_title": "Haya Lens",
     "default_popup": "popup.html",
     "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
   },

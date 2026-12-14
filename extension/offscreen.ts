@@ -1,7 +1,7 @@
 /// <reference types="chrome" />
 import { fastBackend, fastDetectBlob, preloadFastModels } from './fast-detector';
-import { normalizeSettings } from '../src/src/shared/settings';
-import type { DetectorHealth } from '../src/src/shared/health';
+import { normalizeSettings } from './shared/settings';
+import type { DetectorHealth } from './shared/health';
 import type { ImageRequest, ImageReply } from './messages';
 
 const MAX_BYTES = 12 * 1024 * 1024;

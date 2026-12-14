@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { isProtectedSite } from '../src/src/shared/settings';
+import { isProtectedSite } from './shared/settings';
 import { loadSettings } from './storage';
 import type { ExtensionRequest, ImageRequest, ImageReply } from './messages';
 

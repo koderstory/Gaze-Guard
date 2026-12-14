@@ -1,10 +1,10 @@
 /// <reference types="chrome" />
 import Human from '@vladmandic/human';
 import type { BodyResult } from '@vladmandic/human';
-import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from '../src/src/shared/geometry';
-import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from '../src/src/shared/detection-thresholds';
-import { fastModelConfig } from '../src/src/shared/model-config';
-import { marginForConfidence, type ProtectionSettings } from '../src/src/shared/settings';
+import { clampRegion, poseHeadBox, protectionRegions, type PosePoint, type Region } from './shared/geometry';
+import { FEMALE_MIN_MARGIN, MALE_MIN_MARGIN, MIN_FACE_SCORE } from './shared/detection-thresholds';
+import { fastModelConfig } from './shared/model-config';
+import { marginForConfidence, type ProtectionSettings } from './shared/settings';
 import type { ImageClassification, NormalizedRegion } from './messages';
 import { startYunet, yunetFaces, yunetReady, type YunetFace } from './yunet';
 import { asFaceresRuntime, decideGender, faceGender, faceresReady, startFaceres, type FaceGender } from './faceres';

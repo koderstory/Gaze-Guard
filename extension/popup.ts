@@ -1,8 +1,8 @@
 /// <reference types="chrome" />
-import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, setSiteStyle, toggleSite, type ProtectionSettings } from '../src/src/shared/settings';
+import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, normalizeHostname, parseSettingsExport, serializeSettings, setSiteStyle, toggleSite, type ProtectionSettings } from './shared/settings';
 import { loadSettings, saveSettings } from './storage';
-import { describeCounts } from '../src/src/shared/counters';
-import { describeHealth } from '../src/src/shared/health';
+import { describeCounts } from './shared/counters';
+import { describeHealth } from './shared/health';
 let settings: ProtectionSettings = DEFAULT_SETTINGS;
 let siteHost: string | null = null;
 let activeTabId: number | undefined;

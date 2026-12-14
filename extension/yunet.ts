@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { MIN_FACE_SCORE } from '../src/src/shared/detection-thresholds';
+import { MIN_FACE_SCORE } from './shared/detection-thresholds';
 
 /**
  * YuNet (OpenCV Zoo, MIT) on onnxruntime-web. Chosen over the blazeface bundled with Human because it holds the

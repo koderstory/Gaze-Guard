@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { FEMALE_LEANING_MAX_PROBABILITY, FEMALE_MIN_MARGIN } from '../src/src/shared/detection-thresholds';
+import { FEMALE_LEANING_MAX_PROBABILITY, FEMALE_MIN_MARGIN } from './shared/detection-thresholds';
 
 /**
  * faceres used directly, without Human's detector in front of it. Human only exposes gender through its own

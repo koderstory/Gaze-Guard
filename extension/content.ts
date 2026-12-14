@@ -1,11 +1,11 @@
 /// <reference types="chrome" />
-import { BACKGROUND_PROBE_SELECTOR, MAX_BACKGROUND_PROBES, shouldDiscoverBackground } from '../src/src/shared/backgrounds';
-import { isAnimatedImage } from '../src/src/shared/media';
-import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from '../src/src/shared/geometry';
-import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from '../src/src/shared/settings';
+import { BACKGROUND_PROBE_SELECTOR, MAX_BACKGROUND_PROBES, shouldDiscoverBackground } from './shared/backgrounds';
+import { isAnimatedImage } from './shared/media';
+import { backgroundFit, drawnImageBox, firstBackgroundUrl, shouldScanImage } from './shared/geometry';
+import { DEFAULT_SETTINGS, isProtectedSite, normalizeSettings, resolveSettings } from './shared/settings';
 import { loadSettings, subscribeSettings } from './storage';
-import type { PageCounts } from '../src/src/shared/counters';
-import { explainError } from '../src/src/shared/reasons';
+import type { PageCounts } from './shared/counters';
+import { explainError } from './shared/reasons';
 import type { ImageReply, NormalizedRegion } from './messages';
 
 // Structural view of the extension APIs this script uses, so the module never depends on the ambient chrome

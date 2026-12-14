@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeSettings, resolveStoredSettings, type ProtectionSettings } from '../src/src/shared/settings';
+import { DEFAULT_SETTINGS, normalizeSettings, resolveStoredSettings, type ProtectionSettings } from './shared/settings';
 
 type StorageArea = {
   get(key: string): Promise<Record<string, unknown>>;

@@ -1,6 +1,6 @@
 /// <reference types="chrome" />
-import type { PageCounts } from '../src/src/shared/counters';
-import type { ProtectionSettings } from '../src/src/shared/settings';
+import type { PageCounts } from './shared/counters';
+import type { ProtectionSettings } from './shared/settings';
 export type ImageClassification =
   | 'no_human'
   | 'human_likely'
@@ -44,7 +44,7 @@ export interface CountersRequest {
 
 export interface HealthReport {
   type: 'health';
-  health: import('../src/src/shared/health').DetectorHealth;
+  health: import('./shared/health').DetectorHealth;
 }
 
 export type ExtensionRequest = ImageRequest | CountersRequest | HealthReport;

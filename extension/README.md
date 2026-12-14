@@ -1,7 +1,7 @@
 # Gaze Guard — Chrome extension, early version
 
 ## Install
-1. Download `gaze-guard-extension.zip` from the companion website.
+1. Download `release/haya-lens-extension.zip` (or use the unpacked `dist/` folder).
 2. Unzip it into a folder you will keep. The folder must directly contain `manifest.json`.
 3. Open `chrome://extensions` in desktop Google Chrome.
 4. Enable **Developer mode**, choose **Load unpacked**, and select that folder.
@@ -12,20 +12,20 @@
 The companion website is a local detector demonstration and settings editor. It cannot protect other websites. Only the installed extension does that. This is an unpacked development release, not a Chrome Web Store listing. Chrome may show developer-extension warnings.
 
 ## Updating an existing build
-Every build is versioned from `extension/manifest.json`, so the download folder holds both a
-version-specific file and the stable name the companion website links to:
+Every build is versioned from `manifest.json`, so the release folder holds both a
+version-specific file and a stable name:
 
-- `public/downloads/gaze-guard-<version>.zip` — the build of record for that manifest version.
-- `public/downloads/gaze-guard-extension.zip` — the same bytes, kept for the website's install link.
+- `release/haya-lens-<version>.zip` — the build of record for that manifest version.
+- `release/haya-lens-extension.zip` — the same bytes, kept for the download link.
 
 The build prints the version, the file count and the ZIP's SHA-256. `checksums.json` inside the ZIP lists a
 SHA-256 per packaged file, so a copy can be verified after it is moved.
 
 To update an install:
-1. Rebuild with `pnpm --filter @workspace/gaze-guard run extension:build`, or download the newer ZIP.
+1. Rebuild with `pnpm build` from this folder, or download the newer ZIP.
 2. Unzip it over the folder you loaded, replacing the old files.
-3. Open `chrome://extensions` and press **Reload** on Gaze Guard.
-4. Confirm the version shown there matches `extension/manifest.json`.
+3. Open `chrome://extensions` and press **Reload** on the extension.
+4. Confirm the version shown there matches `manifest.json`.
 5. Reload open tabs.
 
 Settings survive the update because they live in Chrome's synced extension storage, not in the unpacked
@@ -58,8 +58,17 @@ First analysis loads local models and may be slow on CPU. Two page requests are 
 See PRIVACY.md. Broad HTTP/HTTPS host permissions are needed to discover media and fetch cross-origin images. No account, analytics, telemetry, identity database or external AI API is used.
 
 ## Build from source
-In the project: `pnpm --filter @workspace/gaze-guard run extension:build`.
-The script downloads pinned model assets for the package, bundles JavaScript locally, validates model shards, and generates the ZIP in the companion site's download folder. No model downloads are required at extension runtime.
+```sh
+cd extension
+pnpm install   # first time only
+pnpm build     # or: node build.mjs
+```
+The script caches pinned model assets in `.cache/` (downloading them once if absent), bundles the four
+entry points with esbuild, validates the model shards, and writes:
+- `dist/` — unpacked extension you can load directly (`chrome://extensions` → Load unpacked).
+- `release/haya-lens-<version>.zip` and `release/haya-lens-extension.zip` — packaged builds.
+
+No model downloads are required at extension runtime.
 
 Face detection is YuNet, a 230 KB ONNX model run by onnxruntime-web inside the extension package. Gender is the appearance classifier run directly on each detected face through TensorFlow.js, so it no longer depends on a detector in front of it. The body fallback uses MoveNet through Human. Runtime uses WASM with WebGL and CPU fallback. The model loading / inference document is outside the visited page; expensive inference does not run in the website's main thread.
 
