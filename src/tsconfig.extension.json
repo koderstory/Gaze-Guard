@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "include": ["extension/**/*.ts", "src/shared/**/*.ts"],
-  "compilerOptions": { "types": ["chrome", "node"], "noUnusedLocals": false }
-}
